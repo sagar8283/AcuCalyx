@@ -237,27 +237,50 @@ def test_doctor_id_collision_takeover_prevention():
     assert res_login.status_code == 200, "Original Dr. Elena Chen account was overwritten!"
 
 
-def test_lockout_ip_isolation_dos_protection():
+def test_lockout_ip_isolation_dos_protection(monkeypatch):
     """
-    Vulnerability Fix (Item 8): Rate-limit lockouts are composite-keyed by IP + username.
-    Failed attempts from an attacker IP must not lock out the legitimate clinician from their IP.
+    Vulnerability Fix (Item 8 + XFF Spoofing):
+    1. Untrusted clients cannot spoof X-Forwarded-For when ACUCALYX_TRUSTED_PROXIES is unset.
+    2. When behind a trusted proxy, rate-limit lockouts are composite-keyed by IP + username.
     """
-    client = TestClient(app)
-    # Attacker from 198.51.100.5 spams 5 failed logins for elena.chen
-    for _ in range(5):
-        client.post(
-            "/api/auth/login",
-            headers={"x-forwarded-for": "198.51.100.5"},
-            json={"username": "elena.chen", "password": "WrongPassword123!"}
-        )
+    from app.api import auth as auth_mod
 
-    # Legitimate clinician from hospital IP 10.0.1.20 logs in with correct credentials
-    res_clinician = client.post(
-        "/api/auth/login",
-        headers={"x-forwarded-for": "10.0.1.20"},
-        json={"username": "elena.chen", "password": "password123"}
-    )
-    assert res_clinician.status_code == 200, f"Legitimate clinician was locked out by remote IP attack! Status: {res_clinician.status_code}"
+    client = TestClient(app)
+    auth_mod._LOGIN_FAILURES.clear()
+    try:
+        # 1. Untrusted peer spoofing X-Forwarded-For is NOT trusted
+        monkeypatch.delenv("ACUCALYX_TRUSTED_PROXIES", raising=False)
+        for _ in range(5):
+            client.post(
+                "/api/auth/login",
+                headers={"x-forwarded-for": "198.51.100.5"},
+                json={"username": "elena.chen", "password": "WrongPassword123!"}
+            )
+        res_spoofed = client.post(
+            "/api/auth/login",
+            headers={"x-forwarded-for": "10.0.1.20"},
+            json={"username": "elena.chen", "password": "password123"}
+        )
+        assert res_spoofed.status_code == 429, "Untrusted X-Forwarded-For header should not bypass rate limit!"
+
+        # 2. Trusted proxy honoring X-Forwarded-For isolates attacker IP from legitimate clinician IP
+        auth_mod._LOGIN_FAILURES.clear()
+        monkeypatch.setenv("ACUCALYX_TRUSTED_PROXIES", "testclient")
+        for _ in range(5):
+            client.post(
+                "/api/auth/login",
+                headers={"x-forwarded-for": "198.51.100.5"},
+                json={"username": "elena.chen", "password": "WrongPassword123!"}
+            )
+
+        res_clinician = client.post(
+            "/api/auth/login",
+            headers={"x-forwarded-for": "10.0.1.20"},
+            json={"username": "elena.chen", "password": "password123"}
+        )
+        assert res_clinician.status_code == 200, f"Legitimate clinician was locked out by remote IP attack! Status: {res_clinician.status_code}"
+    finally:
+        auth_mod._LOGIN_FAILURES.clear()
 
 
 def test_concurrent_audit_log_thread_safety():
@@ -336,3 +359,169 @@ def test_rehearsal_and_verbal_card_strict_case_access():
 
     res_verbal = client.get(f"/api/usability/cases/{case_id}/verbal-card", headers=headers_s)
     assert res_verbal.status_code == 403
+
+
+def test_bola_list_cases_restricts_all_cases_and_cross_doctor_filter():
+    """
+    OWASP API1:2023 (BOLA): Non-privileged clinicians cannot pass ?all_cases=true or another
+    clinician's doctor_id to GET /api/cases.
+    """
+    client = TestClient(app)
+    token_m = client.post("/api/auth/login", json={"username": "marcus.ramirez", "password": "password123"}).json()["access_token"]
+    headers_m = {"Authorization": f"Bearer {token_m}"}
+
+    token_e = client.post("/api/auth/login", json={"username": "elena.chen", "password": "password123"}).json()["access_token"]
+    headers_e = {"Authorization": f"Bearer {token_e}"}
+
+    assert client.get("/api/cases?all_cases=true", headers=headers_m).status_code == 403
+    assert client.get("/api/cases?doctor_id=DOC_ELENA_CHEN", headers=headers_m).status_code == 403
+    assert client.get("/api/cases?doctor_id=DOC_MARCUS_RAMIREZ", headers=headers_m).status_code == 200
+
+    # CHIEF_SURGEON is permitted to query department-wide
+    assert client.get("/api/cases?all_cases=true", headers=headers_e).status_code == 200
+    assert client.get("/api/cases?doctor_id=DOC_MARCUS_RAMIREZ", headers=headers_e).status_code == 200
+
+
+def test_path_traversal_and_non_demo_keyframe_protection():
+    """
+    Ensures /meshes/{mesh_name}, /keyframes/{keyframe_name}, and resolve_case_input_path
+    reject path traversal and never leak synthetic preview keyframes on non-demo cases.
+    """
+    from app.api.case_store import resolve_case_input_path
+
+    client = TestClient(app)
+    res_init = client.post("/api/cases/demo")
+    case_id = res_init.json()["case_id"]
+
+    # Mark as non-demo patient case and ensure no local keyframe exists
+    meta = load_case_meta(case_id)
+    meta["is_demo"] = False
+    meta["input_path"] = "../../doctors.json"
+    save_case_meta(case_id, meta)
+
+    kf_file = CASES_DIR / case_id / "artifacts" / "keyframes" / "axial_keyframe.png"
+    kf_file.unlink(missing_ok=True)
+
+    # Non-demo case must NOT fall back to synthetic preview keyframes
+    res_kf = client.get(f"/api/cases/{case_id}/keyframes/axial_keyframe")
+    assert res_kf.status_code == 404
+
+    # Path traversal in mesh_name / keyframe_name must be rejected with 400
+    assert client.get(f"/api/cases/{case_id}/meshes/..%2F..%2Fdoctors.json").status_code in (400, 404)
+    assert client.get(f"/api/cases/{case_id}/meshes/sub..name").status_code == 400
+    assert client.get(f"/api/cases/{case_id}/keyframes/sub..name").status_code == 400
+
+    # resolve_case_input_path must remain contained inside case_dir
+    resolved = resolve_case_input_path(case_id, meta)
+    assert resolved.resolve().is_relative_to((CASES_DIR / case_id).resolve())
+
+
+def test_upload_extension_whitelist_and_zip_dicom_phi_scrubbing():
+    """
+    Verifies unsupported extensions are rejected with 400 and EVERY DICOM slice in a .zip
+    upload has PHIGuard().deidentify() executed even without PatientName/PatientID/InstitutionName.
+    """
+    import shutil
+    import zipfile
+    import pydicom
+    from pydicom.dataset import FileDataset, FileMetaDataset
+    from pydicom.uid import ExplicitVRLittleEndian, CTImageStorage, generate_uid
+
+    client = TestClient(app)
+
+    # 1. Unsupported extension must be rejected with 400
+    res_bad_ext = client.post(
+        "/api/cases/upload",
+        files={"file": ("notes.txt", io.BytesIO(b"hello"), "text/plain")},
+    )
+    assert res_bad_ext.status_code == 400
+
+    # 2. Zip with DICOM missing PatientName/PatientID/InstitutionName but containing PatientBirthDate/AccessionNumber
+    file_meta = FileMetaDataset()
+    file_meta.MediaStorageSOPClassUID = CTImageStorage
+    file_meta.MediaStorageSOPInstanceUID = generate_uid()
+    file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+
+    ds = FileDataset("slice1.dcm", {}, file_meta=file_meta, preamble=b"\x00" * 128)
+    ds.is_little_endian = True
+    ds.is_implicit_VR = False
+    ds.PatientBirthDate = "19750412"
+    ds.AccessionNumber = "ACC-999123"
+    ds.ReferringPhysicianName = "Dr. Outside Referrer"
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
+    ds.Rows = 2
+    ds.Columns = 2
+    ds.BitsAllocated = 16
+    ds.BitsStored = 16
+    ds.HighBit = 15
+    ds.PixelRepresentation = 0
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.PixelData = b"\x00\x00" * 4
+
+    dcm_buf = io.BytesIO()
+    ds.save_as(dcm_buf, write_like_original=False)
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        zf.writestr("slice1.dcm", dcm_buf.getvalue())
+    zip_buf.seek(0)
+
+    uploaded_case_id = None
+    try:
+        res_up = client.post(
+            "/api/cases/upload",
+            files={"file": ("dicom_phi_test.zip", zip_buf, "application/zip")},
+        )
+        assert res_up.status_code == 200
+        uploaded_case_id = res_up.json()["case_id"]
+        scrubbed_dcm = pydicom.dcmread(str(CASES_DIR / uploaded_case_id / "raw" / "dicom_series" / "slice1.dcm"), force=True)
+        assert getattr(scrubbed_dcm, "AccessionNumber", "") != "ACC-999123"
+        assert str(getattr(scrubbed_dcm, "ReferringPhysicianName", "")) != "Dr. Outside Referrer"
+    finally:
+        if uploaded_case_id:
+            shutil.rmtree(CASES_DIR / uploaded_case_id, ignore_errors=True)
+
+
+def test_api_cache_headers_and_authenticated_audit_user():
+    """
+    Verifies Cache-Control: no-store on /api/* and that /select & /override log
+    the authenticated current_doctor instead of untrusted req.clinician_id.
+    """
+    client = TestClient(app)
+    res_health = client.get("/api/health")
+    assert res_health.status_code == 200
+    assert "no-store" in res_health.headers.get("cache-control", "").lower()
+
+    token_m = client.post("/api/auth/login", json={"username": "marcus.ramirez", "password": "password123"}).json()["access_token"]
+    headers_m = {"Authorization": f"Bearer {token_m}"}
+
+    case_id = client.post("/api/cases/demo", headers=headers_m).json()["case_id"]
+    candidates_file = CASES_DIR / case_id / "artifacts" / "candidates.json"
+    candidates_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(candidates_file, "w", encoding="utf-8") as f:
+        json.dump([{"candidate_id": "CAND_TEST_01"}], f)
+
+    res_sel = client.post(
+        f"/api/cases/{case_id}/select",
+        headers=headers_m,
+        json={"candidate_id": "CAND_TEST_01", "clinician_id": "SPOOFED_ADMIN"},
+    )
+    assert res_sel.status_code == 200
+
+    res_ovr = client.post(
+        f"/api/cases/{case_id}/override",
+        headers=headers_m,
+        json={"override_type": "CALYX_TARGET", "reason": "Test", "clinician_id": "SPOOFED_ADMIN"},
+    )
+    assert res_ovr.status_code == 200
+
+    with open(CASES_DIR / case_id / "audit_trail.json", "r", encoding="utf-8") as f:
+        events = json.load(f)
+    sel_events = [e for e in events if e["action"] == "TRAJECTORY_SELECTED"]
+    ovr_events = [e for e in events if e["action"] == "MANUAL_OVERRIDE_RECORDED"]
+    assert sel_events and sel_events[-1]["user"] == "DOC_MARCUS_RAMIREZ"
+    assert ovr_events and ovr_events[-1]["user"] == "DOC_MARCUS_RAMIREZ"
+

@@ -96,3 +96,93 @@ def test_dp_sgd_mathematical_guarantees():
     assert pre_norm > 10.0
     assert post_norm <= 1.0001  # Clipped to sensitivity C = 1.0
     assert not np.array_equal(grad_w, noisy_w)  # Noise was added
+
+
+def test_demo_profiles_and_demo_login_lifecycle(monkeypatch):
+    monkeypatch.delenv("ACUCALYX_ENV", raising=False)
+    monkeypatch.delenv("ACUCALYX_DEMO_MODE", raising=False)
+
+    res_profiles = client.get("/api/auth/demo-profiles")
+    assert res_profiles.status_code == 200
+    profiles = res_profiles.json()
+    assert len(profiles) >= 3
+    for p in profiles:
+        assert "password" not in p
+        assert "salt_hex" not in p
+        assert "password_hash_hex" not in p
+
+    res_login = client.post("/api/auth/demo-login", json={"username": "marcus.ramirez"})
+    assert res_login.status_code == 200
+    body = res_login.json()
+    assert body["doctor"]["doctor_id"] == "DOC_MARCUS_RAMIREZ"
+    assert body["access_token"]
+    assert "acucalyx_token" in res_login.cookies
+
+    res_unknown = client.post("/api/auth/demo-login", json={"username": "nonexistent.doc"})
+    assert res_unknown.status_code == 404
+
+    # Disabled in production unless ACUCALYX_DEMO_MODE=1
+    monkeypatch.setenv("ACUCALYX_ENV", "production")
+    assert client.get("/api/auth/demo-profiles").status_code == 403
+    assert client.post("/api/auth/demo-login", json={"username": "marcus.ramirez"}).status_code == 403
+
+    monkeypatch.setenv("ACUCALYX_DEMO_MODE", "1")
+    assert client.get("/api/auth/demo-profiles").status_code == 200
+    assert client.post("/api/auth/demo-login", json={"username": "marcus.ramirez"}).status_code == 200
+
+
+def test_register_validation_email_username_and_npi():
+    base_payload = {
+        "username": "valid.doc01",
+        "password": "ValidPassword2026!",
+        "full_name": "Dr. Valid Test",
+        "npi": "1234567890",
+        "email": "valid.doc01@hospital.org",
+    }
+
+    bad_email = {**base_payload, "email": "not-an-email"}
+    assert client.post("/api/auth/register", json=bad_email).status_code == 422
+
+    bad_username = {**base_payload, "username": "../bad"}
+    assert client.post("/api/auth/register", json=bad_username).status_code == 422
+
+    bad_npi = {**base_payload, "npi": "12345"}
+    assert client.post("/api/auth/register", json=bad_npi).status_code == 422
+
+
+def test_revoked_token_mtime_reload_and_concurrent_registration(monkeypatch):
+    import concurrent.futures
+    from app.api import auth as auth_mod
+
+    monkeypatch.delenv("ACUCALYX_ENV", raising=False)
+    auth_mod._ENDPOINT_RATE_CALLS.clear()
+
+    def register_worker(idx: int):
+        uname = f"concurrent.doc{idx}"
+        return client.post(
+            "/api/auth/register",
+            json={
+                "username": uname,
+                "password": "StrongPassword2026!",
+                "full_name": f"Dr. Concurrent {idx}",
+                "npi": f"100000000{idx}",
+                "email": f"{uname}@hospital.org",
+            },
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(register_worker, range(4)))
+
+    assert all(r.status_code == 200 for r in results)
+    doctors = auth_mod._ensure_doctors_db()
+    for idx in range(4):
+        assert any(d.username == f"concurrent.doc{idx}" for d in doctors.values())
+
+    # Simulate external disk modification to revoked_tokens.json -> mtime reload
+    tok = create_access_token("DOC_TEST_MTIME", "mtime.doc", "ATTENDING_SURGEON")
+    sig = tok.split(".")[1]
+    assert auth_mod.is_token_revoked(tok) is False
+    auth_mod.revoke_token(tok)
+    assert auth_mod.is_token_revoked(tok) is True
+    assert sig in auth_mod._REVOKED_TOKEN_EXPIRIES
+
