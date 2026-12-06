@@ -427,7 +427,8 @@ def run_planning_pipeline(
         slice_th = float(spatial.spacing[2])
         px_r = float(spatial.spacing[0])
         px_c = float(spatial.spacing[1])
-        z_slices = volume_hu.shape[0]
+        # Volume axes are [row, col, slice] (see SpatialOrientation); slice count is axis 2
+        z_slices = volume_hu.shape[2]
 
         if z_slices < 10:
             reasons.append(f"Insufficient slices for 3D reconstruction (found {z_slices}, required >= 10)")
@@ -548,6 +549,9 @@ def run_planning_pipeline(
                 )
             logger.warning("Clinical segmentation using audited heuristic fallback (HEURISTIC_FALLBACK_CLINICIAN_SIGNED_OFF)")
             ts_output.provenance.execution_mode = "HEURISTIC_FALLBACK_CLINICIAN_SIGNED_OFF"
+        # TotalSegmentator arrays are [Z, Y, X]; the pipeline works in [row, col, slice].
+        # Align (and fail closed on any shape mismatch) before masks touch volume_hu.
+        ts_output = ts_output.align_to_voxel_order(tuple(volume_hu.shape))
         anatomy_masks = totalsegmentator_output_to_corridor_masks(ts_output, spatial, side)
     elif not demo_mode and require_clinical:
         raise ValueError(
@@ -582,12 +586,12 @@ def run_planning_pipeline(
         min_volume_voxels=cfg.get("min_stone_voxels", 4)
     )
     if not raw_stones:
-        # Fallback to whole volume search excluding bone ribs
-        raw_stones = detect_stone_candidates(
-            ct_volume_hu=volume_hu,
-            spatial_orientation=spatial,
-            kidney_mask=None,
-            min_volume_voxels=cfg.get("min_stone_voxels", 4)
+        # Fail-safe: do NOT fall back to an unmasked whole-volume search. Without a kidney
+        # restriction any dense bone (ribs, vertebrae, pelvis, >400 HU) is indistinguishable
+        # from a calculus and would be planned as a renal stone.
+        logger.warning(
+            "No stone candidates detected inside the kidney envelope; "
+            "continuing with an empty stone list (no whole-volume fallback)."
         )
     stone_morphs: List[StoneMorphometry] = [
         compute_stone_morphometry(s, spatial) for s in raw_stones
@@ -813,7 +817,7 @@ def run_planning_pipeline(
     mesh_exports: Dict[str, MeshExportResult] = {}
 
     # Kidney mesh
-    is_demo_mode = config.get("demo_mode", False)
+    is_demo_mode = cfg.get("demo_mode", False)
     if is_demo_mode and (meshes_dir / "kidney.glb").exists():
         logger.info("Preserving high-fidelity anatomical kidney mesh in demo mode.")
     elif np.any(kidney_mask):
