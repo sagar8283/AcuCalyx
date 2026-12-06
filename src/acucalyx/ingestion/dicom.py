@@ -105,9 +105,19 @@ def is_localizer_image(ds: Dataset) -> bool:
     return False
 
 
+def _tag_as_text(value: object) -> str:
+    """DICOM multi-valued attributes (pydicom MultiValue) -> one stripped string."""
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple)) or type(value).__name__ == "MultiValue":
+        return " ".join(str(v) for v in value).strip()
+    return str(value).strip()
+
+
 def load_dicom_series(
     dicom_dir: Union[str, Path],
-    require_frame_of_ref: bool = True
+    require_frame_of_ref: bool = True,
+    raise_on_fail: bool = True,
 ) -> DICOMVolumeResult:
     """
     Ingests, validates, and calibrates a clinical CT DICOM slice series.
@@ -115,6 +125,12 @@ def load_dicom_series(
     Args:
         dicom_dir: Path to directory containing .dcm slice files
         require_frame_of_ref: If True, asserts FrameOfReferenceUID is present and consistent
+        raise_on_fail: If True (default, fail-closed) a series that fails the geometric quality
+            gate raises InconsistentGeometryError. If False the volume is still assembled and
+            returned with `quality_gate.passed == False` so callers (e.g. `acucalyx qc`, or a
+            planning run with `allow_marginal`) can inspect or explicitly override the verdict.
+            Hard structural errors (non-CT, localizer-only, missing tags, non-uniform spacing)
+            always raise regardless of this flag.
         
     Returns:
         DICOMVolumeResult containing 3D HU volume and spatial orientation
@@ -234,16 +250,22 @@ def load_dicom_series(
     all_pixel_spacings = [list(ds.PixelSpacing) for ds in sorted_datasets]
     all_thicknesses = [float(getattr(ds, "SliceThickness", authoritative_slice_spacing)) for ds in sorted_datasets]
     all_tilts = [float(getattr(ds, "GantryDetectorTilt", 0.0)) for ds in sorted_datasets]
+    # Metadata the gate reports on; without these the result always said "kernel unknown,
+    # no contrast", which silently disabled the contrast-aware collecting-system gate.
+    all_kernels = [_tag_as_text(getattr(ds, "ConvolutionKernel", "")) for ds in sorted_datasets]
+    all_contrast = [_tag_as_text(getattr(ds, "ContrastBolusAgent", "")) for ds in sorted_datasets]
 
     qg_result = evaluate_dicom_series_geometry(
         image_positions=all_positions,
         image_orientations=all_orientations,
         pixel_spacings=all_pixel_spacings,
         slice_thicknesses=all_thicknesses,
-        gantry_tilts=all_tilts
+        gantry_tilts=all_tilts,
+        reconstruction_kernels=all_kernels,
+        contrast_agents=all_contrast,
     )
 
-    if not qg_result.passed:
+    if not qg_result.passed and raise_on_fail:
         raise InconsistentGeometryError(
             f"DICOM series failed quality gate: {'; '.join(qg_result.rejection_reasons)}"
         )

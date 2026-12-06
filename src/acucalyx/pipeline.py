@@ -37,7 +37,7 @@ from acucalyx.geometry.mesh_engine import (
 )
 from acucalyx.ingestion.quality_gate import QualityGateResult
 from acucalyx.ingestion.dicom import load_dicom_series, DICOMVolumeResult
-from acucalyx.ingestion.nifti import load_research_nifti, NIfTIVolumeResult
+from acucalyx.ingestion.nifti import load_research_nifti, evaluate_nifti_quality_gate, NIfTIVolumeResult
 from acucalyx.stones.candidate_detection import detect_stone_candidates, RawStoneCandidate
 from acucalyx.stones.volumetry import compute_stone_morphometry, StoneMorphometry
 from acucalyx.stones.attenuation import compute_stone_attenuation, StoneAttenuationProfile
@@ -407,7 +407,9 @@ def run_planning_pipeline(
     logger.info(f"Ingesting imaging data from: {input_p}")
     if input_p.is_dir():
         # Clinical DICOM series
-        dicom_res = load_dicom_series(input_p)
+        # With `allow_marginal` a series that fails the quality gate is still loaded so the
+        # explicit operator override (checked below) can decide; otherwise fail closed here.
+        dicom_res = load_dicom_series(input_p, raise_on_fail=not cfg.get("allow_marginal", False))
         volume_hu = dicom_res.volume_hu
         spatial = dicom_res.spatial_orientation
         quality_gate = dicom_res.quality_gate
@@ -422,63 +424,8 @@ def run_planning_pipeline(
         input_hash = compute_sha256_file(input_p)
         study_uid = f"NIFTI_STUDY_{input_p.stem}"
         series_uid = f"NIFTI_SERIES_{input_p.stem}"
-        # Real NIfTI Geometric Quality Evaluation
-        reasons = []
-        warnings = []
-        slice_th = float(spatial.spacing[2])
-        px_r = float(spatial.spacing[0])
-        px_c = float(spatial.spacing[1])
-        # Volume axes are [row, col, slice] (see SpatialOrientation); slice count is axis 2
-        z_slices = volume_hu.shape[2]
-
-        if z_slices < 10:
-            reasons.append(f"Insufficient slices for 3D reconstruction (found {z_slices}, required >= 10)")
-        if slice_th > 2.5:
-            reasons.append(f"Slice thickness {slice_th:.2f}mm exceeds safe limit of 2.5mm")
-        elif slice_th > 1.25:
-            warnings.append(f"Slice thickness {slice_th:.2f}mm exceeds optimal 1.25mm")
-        if px_r > 1.5 or px_c > 1.5:
-            warnings.append(f"In-plane pixel spacing ({px_r:.2f}x{px_c:.2f}mm) is relatively coarse")
-        if np.all(volume_hu == 0):
-            reasons.append("Empty volume detected: all voxels are 0 HU")
-
-        # Check coordinate axis orthogonality (shear / oblique gantry)
-        if spatial.direction is not None and hasattr(spatial.direction, "shape") and spatial.direction.shape == (3, 3):
-            c0 = spatial.direction[:, 0]
-            c1 = spatial.direction[:, 1]
-            c2 = spatial.direction[:, 2]
-            dot_xy = abs(float(np.dot(c0, c1)))
-            dot_xz = abs(float(np.dot(c0, c2)))
-            dot_yz = abs(float(np.dot(c1, c2)))
-            max_non_ortho = max(dot_xy, dot_xz, dot_yz)
-            if max_non_ortho > 0.05:
-                reasons.append(f"Non-orthogonal or sheared NIfTI coordinate axes detected (dot={max_non_ortho:.3f} > 0.05)")
-
-        nifti_passed = len(reasons) == 0
-        geom_score = 1.0 if nifti_passed else max(0.0, 1.0 - len(reasons) * 0.3)
-        res_score = max(0.0, min(1.0, 1.25 / max(1.0, slice_th)))
-
-        if not nifti_passed:
-            quality_tier = 'INSUFFICIENT'
-        elif len(warnings) == 0 and slice_th <= 1.25:
-            quality_tier = 'HIGH'
-        else:
-            quality_tier = 'ACCEPTABLE'
-
-        from acucalyx.ingestion.quality_gate import QualityGateResult
-        quality_gate = QualityGateResult(
-            passed=nifti_passed,
-            rejection_reasons=reasons,
-            warnings=warnings,
-            geometry_score=float(geom_score),
-            resolution_score=float(res_score),
-            overall_quality_tier=quality_tier,
-            slice_thickness_mm=slice_th,
-            pixel_spacing_mm=(px_r, px_c),
-            slice_spacing_mm=slice_th,
-            is_contrast_enhanced=None,
-            reconstruction_kernel="Research/NIfTI"
-        )
+        # Real NIfTI geometric quality evaluation (shared with `acucalyx qc`)
+        quality_gate = evaluate_nifti_quality_gate(volume_hu, spatial)
 
     # Cryptographic Provenance record
     provenance = create_provenance_record(

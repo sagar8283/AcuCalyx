@@ -17,6 +17,7 @@ import numpy as np
 import nibabel as nib
 
 from acucalyx.geometry.coordinates import SpatialOrientation
+from acucalyx.ingestion.quality_gate import QualityGateResult
 
 
 class NIfTIIngestionError(Exception):
@@ -132,4 +133,74 @@ def load_research_nifti(
         provenance_mode="RESEARCH_DERIVED",
         source_filepath=p,
         sidecar_metadata=sidecar_dict
+    )
+
+
+def evaluate_nifti_quality_gate(
+    volume_hu: np.ndarray,
+    spatial: SpatialOrientation,
+) -> QualityGateResult:
+    """
+    Geometric quality gate for research NIfTI volumes (fail-closed).
+
+    Volume axes are [row, col, slice]; the slice count is therefore `shape[2]` and
+    `spatial.spacing[2]` is the slice thickness. Shared by the planning pipeline and the
+    `acucalyx qc` command so both always apply identical rules.
+    """
+    reasons = []
+    warnings = []
+    slice_th = float(spatial.spacing[2])
+    px_r = float(spatial.spacing[0])
+    px_c = float(spatial.spacing[1])
+    z_slices = int(volume_hu.shape[2])
+
+    if z_slices < 10:
+        reasons.append(f"Insufficient slices for 3D reconstruction (found {z_slices}, required >= 10)")
+    if slice_th > 2.5:
+        reasons.append(f"Slice thickness {slice_th:.2f}mm exceeds safe limit of 2.5mm")
+    elif slice_th > 1.25:
+        warnings.append(f"Slice thickness {slice_th:.2f}mm exceeds optimal 1.25mm")
+    if px_r > 1.5 or px_c > 1.5:
+        warnings.append(f"In-plane pixel spacing ({px_r:.2f}x{px_c:.2f}mm) is relatively coarse")
+    if np.all(volume_hu == 0):
+        reasons.append("Empty volume detected: all voxels are 0 HU")
+
+    # Coordinate axis orthogonality (shear / oblique gantry)
+    if spatial.direction is not None and hasattr(spatial.direction, "shape") and spatial.direction.shape == (3, 3):
+        c0 = spatial.direction[:, 0]
+        c1 = spatial.direction[:, 1]
+        c2 = spatial.direction[:, 2]
+        max_non_ortho = max(
+            abs(float(np.dot(c0, c1))),
+            abs(float(np.dot(c0, c2))),
+            abs(float(np.dot(c1, c2))),
+        )
+        if max_non_ortho > 0.05:
+            reasons.append(
+                f"Non-orthogonal or sheared NIfTI coordinate axes detected (dot={max_non_ortho:.3f} > 0.05)"
+            )
+
+    passed = len(reasons) == 0
+    geom_score = 1.0 if passed else max(0.0, 1.0 - len(reasons) * 0.3)
+    res_score = max(0.0, min(1.0, 1.25 / max(1.0, slice_th)))
+
+    if not passed:
+        quality_tier = "INSUFFICIENT"
+    elif len(warnings) == 0 and slice_th <= 1.25:
+        quality_tier = "HIGH"
+    else:
+        quality_tier = "ACCEPTABLE"
+
+    return QualityGateResult(
+        passed=passed,
+        rejection_reasons=reasons,
+        warnings=warnings,
+        geometry_score=float(geom_score),
+        resolution_score=float(res_score),
+        overall_quality_tier=quality_tier,
+        slice_thickness_mm=slice_th,
+        pixel_spacing_mm=(px_r, px_c),
+        slice_spacing_mm=slice_th,
+        is_contrast_enhanced=None,
+        reconstruction_kernel="Research/NIfTI",
     )

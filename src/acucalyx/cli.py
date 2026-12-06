@@ -143,14 +143,27 @@ def handle_qc(args):
         sys.exit(2)
 
     print(f"[*] Running Imaging Quality Gate on: {target}")
-    if target.is_dir():
-        from acucalyx.ingestion.dicom import load_dicom_series
-        res = load_dicom_series(target)
-        qg = res.quality_gate
-    else:
-        from acucalyx.ingestion.nifti import load_research_nifti
-        res = load_research_nifti(target)
-        qg = res.quality_gate
+    from acucalyx.ingestion.dicom import DICOMIngestionError, load_dicom_series
+    from acucalyx.ingestion.nifti import (
+        NIfTIIngestionError,
+        evaluate_nifti_quality_gate,
+        load_research_nifti,
+    )
+    try:
+        if target.is_dir():
+            # raise_on_fail=False: report a failed gate as REJECTED with reasons, not a traceback
+            res = load_dicom_series(target, raise_on_fail=False)
+            qg = res.quality_gate
+        else:
+            # NIfTIVolumeResult carries no quality gate; evaluate it from the loaded volume
+            res = load_research_nifti(target)
+            qg = evaluate_nifti_quality_gate(res.volume_hu, res.spatial_orientation)
+    except (DICOMIngestionError, NIfTIIngestionError) as e:
+        # Structural ingestion failures (non-CT, localizer, missing tags, bad header, ...)
+        print(f" Quality Gate Status  : REJECTED")
+        print("\n [!] Rejection Reasons:")
+        print(f"     - {e}")
+        sys.exit(1)
 
     print(f" Quality Gate Status  : {'PASSED' if qg.passed else 'REJECTED'}")
     print(f" Overall Quality Tier : {qg.overall_quality_tier}")
