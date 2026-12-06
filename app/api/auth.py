@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Set
 from fastapi import APIRouter, Depends, HTTPException, Header, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger("acucalyx.auth")
 
@@ -53,49 +53,85 @@ TOKEN_EXPIRY_HOURS = 24
 
 # Active session revocation list (in-memory & disk-backed with TTL eviction)
 _REVOKED_TOKEN_EXPIRIES: Dict[str, float] = {}
+_REVOKED_CACHE_MTIME: float = 0.0
+_REVOKED_LOADED: bool = False
 _REVOKED_LOCK = threading.RLock()
 REVOKED_TOKENS_FILE = DATA_DIR / "revoked_tokens.json"
 
 
-def _load_revoked_tokens() -> None:
-    global _REVOKED_TOKEN_EXPIRIES
-    if REVOKED_TOKENS_FILE.is_file():
+def _atomic_replace_with_retry(src_path: Path, dst_path: Path, max_attempts: int = 5) -> None:
+    """Atomic file replacement with exponential backoff retry for Windows WinError 32 resilience."""
+    for attempt in range(max_attempts):
         try:
-            with open(REVOKED_TOKENS_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            src_path.replace(dst_path)
+            return
+        except OSError:
+            if attempt == max_attempts - 1:
+                raise
+            time.sleep(0.02 * (2 ** attempt))
+
+
+def _load_revoked_tokens() -> None:
+    global _REVOKED_TOKEN_EXPIRIES, _REVOKED_CACHE_MTIME, _REVOKED_LOADED
+    with _REVOKED_LOCK:
+        if REVOKED_TOKENS_FILE.is_file():
+            try:
+                mtime = REVOKED_TOKENS_FILE.stat().st_mtime
+                if _REVOKED_LOADED and mtime == _REVOKED_CACHE_MTIME:
+                    return
+                with open(REVOKED_TOKENS_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
                 now = time.time()
                 _REVOKED_TOKEN_EXPIRIES = {k: float(v) for k, v in data.items() if float(v) > now}
-        except Exception:
-            _REVOKED_TOKEN_EXPIRIES = {}
+                _REVOKED_CACHE_MTIME = mtime
+                _REVOKED_LOADED = True
+            except Exception:
+                _REVOKED_TOKEN_EXPIRIES = {}
+                _REVOKED_LOADED = True
+        else:
+            if _REVOKED_CACHE_MTIME != 0.0:
+                _REVOKED_TOKEN_EXPIRIES = {}
+                _REVOKED_CACHE_MTIME = 0.0
+            _REVOKED_LOADED = True
 
 
 def _save_revoked_tokens() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    temp = REVOKED_TOKENS_FILE.with_suffix(f".tmp_{secrets.token_hex(4)}")
-    try:
-        now = time.time()
-        # Clean up any tokens that have already expired past their TTL
-        with _REVOKED_LOCK:
+    global _REVOKED_CACHE_MTIME, _REVOKED_LOADED
+    with _REVOKED_LOCK:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        temp = REVOKED_TOKENS_FILE.with_suffix(f".tmp_{secrets.token_hex(4)}")
+        try:
+            now = time.time()
+            # Clean up any tokens that have already expired past their TTL
             active_revoked = {k: float(v) for k, v in _REVOKED_TOKEN_EXPIRIES.items() if float(v) > now}
             _REVOKED_TOKEN_EXPIRIES.clear()
             _REVOKED_TOKEN_EXPIRIES.update(active_revoked)
-        with open(temp, "w", encoding="utf-8") as f:
-            json.dump(active_revoked, f)
-        temp.replace(REVOKED_TOKENS_FILE)
-    except Exception:
-        pass
+            with open(temp, "w", encoding="utf-8") as f:
+                json.dump(active_revoked, f)
+            _atomic_replace_with_retry(temp, REVOKED_TOKENS_FILE)
+            _REVOKED_CACHE_MTIME = REVOKED_TOKENS_FILE.stat().st_mtime
+            _REVOKED_LOADED = True
+        except Exception as e:
+            logger.warning(f"Failed to persist revoked tokens: {e}")
+        finally:
+            if temp.exists():
+                temp.unlink(missing_ok=True)
 
 
 # Login rate-limiting and brute force lockout (composite IP + username, thread-safe)
 _LOGIN_FAILURES: Dict[str, List[float]] = {}
+_ENDPOINT_RATE_CALLS: Dict[str, List[float]] = {}
 _LOGIN_LOCK = threading.Lock()
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_DURATION_SECONDS = 900  # 15 minutes lockout after 5 consecutive failures
+MAX_REGISTER_ATTEMPTS = 15
+MAX_LOGOUT_ATTEMPTS = 30
+ENDPOINT_RATE_WINDOW_SECONDS = 900
 
 # In-memory doctors database cache with mtime invalidation
 _DOCTORS_CACHE: Dict[str, "DoctorInDB"] = {}
 _DOCTORS_CACHE_MTIME: float = 0.0
-_DOCTORS_DB_LOCK = threading.Lock()
+_DOCTORS_DB_LOCK = threading.RLock()
 
 # PBKDF2 iteration constants (NIST SP 800-63B / OWASP recommendations)
 PBKDF2_RECOMMENDED_ITERATIONS = 600_000
@@ -137,6 +173,15 @@ class DoctorLoginRequest(BaseModel):
     password: str
 
 
+class DemoLoginRequest(BaseModel):
+    username: str
+
+
+_USERNAME_REGEX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
+_NPI_REGEX = re.compile(r"^\d{10}$")
+_EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
 class DoctorRegisterRequest(BaseModel):
     username: str
     password: str = Field(..., min_length=8, description="Minimum 8 characters password")
@@ -147,6 +192,33 @@ class DoctorRegisterRequest(BaseModel):
     npi: str = "1000000000"
     email: str
     role: str = "ATTENDING_SURGEON"
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not _USERNAME_REGEX.match(cleaned):
+            raise ValueError(
+                "Username must be 3-32 characters, start with a letter or digit, "
+                "and contain only letters, digits, '.', '_', or '-'."
+            )
+        return cleaned
+
+    @field_validator("npi")
+    @classmethod
+    def validate_npi(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not _NPI_REGEX.match(cleaned):
+            raise ValueError("NPI must be an exact 10-digit numeric identifier.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not _EMAIL_REGEX.match(cleaned):
+            raise ValueError("Invalid email address format.")
+        return cleaned
 
 
 class TokenResponse(BaseModel):
@@ -224,8 +296,7 @@ def revoke_token(token: str) -> bool:
             except Exception:
                 pass
             with _REVOKED_LOCK:
-                if not _REVOKED_TOKEN_EXPIRIES:
-                    _load_revoked_tokens()
+                _load_revoked_tokens()
                 _REVOKED_TOKEN_EXPIRIES[sig] = exp
                 # Evict expired
                 expired = [k for k, v in _REVOKED_TOKEN_EXPIRIES.items() if v < now]
@@ -246,8 +317,7 @@ def is_token_revoked(token: str) -> bool:
             sig = parts[1]
             now = time.time()
             with _REVOKED_LOCK:
-                if not _REVOKED_TOKEN_EXPIRIES:
-                    _load_revoked_tokens()
+                _load_revoked_tokens()
                 exp = _REVOKED_TOKEN_EXPIRIES.get(sig)
                 if exp is not None:
                     if exp < now:
@@ -287,6 +357,39 @@ def verify_access_token(token: str) -> Optional[Dict[str, Any]]:
     except Exception as e:
         logger.debug(f"Token verification error: {e}")
         return None
+
+
+def _get_client_ip(request: Request) -> str:
+    """
+    Returns client IP address, honoring X-Forwarded-For ONLY when the direct peer
+    (request.client.host) is explicitly listed in ACUCALYX_TRUSTED_PROXIES.
+    """
+    peer_ip = request.client.host if request.client else "127.0.0.1"
+    trusted_raw = os.getenv("ACUCALYX_TRUSTED_PROXIES", "")
+    trusted_proxies = {p.strip() for p in trusted_raw.split(",") if p.strip()}
+    if peer_ip in trusted_proxies:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return peer_ip
+
+
+def _check_endpoint_rate_limit(action: str, client_ip: str, max_calls: int, window_seconds: int) -> None:
+    """Sliding-window per-IP rate limiter for sensitive auth endpoints."""
+    now = time.time()
+    key = f"{action}:{client_ip}"
+    with _LOGIN_LOCK:
+        for k in list(_ENDPOINT_RATE_CALLS.keys()):
+            _ENDPOINT_RATE_CALLS[k] = [t for t in _ENDPOINT_RATE_CALLS[k] if now - t < window_seconds]
+            if not _ENDPOINT_RATE_CALLS[k]:
+                del _ENDPOINT_RATE_CALLS[k]
+        calls = _ENDPOINT_RATE_CALLS.get(key, [])
+        if len(calls) >= max_calls:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded for {action}. Please try again later."
+            )
+        _ENDPOINT_RATE_CALLS.setdefault(key, []).append(now)
 
 
 def _check_rate_limit(username: str, client_ip: str = "127.0.0.1") -> None:
@@ -452,13 +555,18 @@ def _ensure_doctors_db() -> Dict[str, DoctorInDB]:
 
 def _save_doctors_db(doctors: Dict[str, DoctorInDB]) -> None:
     global _DOCTORS_CACHE, _DOCTORS_CACHE_MTIME
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    temp_file = DOCTORS_FILE.with_suffix(f".tmp_{secrets.token_hex(4)}")
-    with open(temp_file, "w", encoding="utf-8") as f:
-        json.dump({k: v.model_dump() for k, v in doctors.items()}, f, indent=2)
-    temp_file.replace(DOCTORS_FILE)
-    _DOCTORS_CACHE = dict(doctors)
-    _DOCTORS_CACHE_MTIME = DOCTORS_FILE.stat().st_mtime
+    with _DOCTORS_DB_LOCK:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        temp_file = DOCTORS_FILE.with_suffix(f".tmp_{secrets.token_hex(4)}")
+        try:
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump({k: v.model_dump() for k, v in doctors.items()}, f, indent=2)
+            _atomic_replace_with_retry(temp_file, DOCTORS_FILE)
+            _DOCTORS_CACHE = dict(doctors)
+            _DOCTORS_CACHE_MTIME = DOCTORS_FILE.stat().st_mtime
+        finally:
+            if temp_file.exists():
+                temp_file.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -527,53 +635,15 @@ def get_current_doctor(
 # REST Endpoints
 # ---------------------------------------------------------------------------
 
-@router.post("/login", response_model=TokenResponse)
-def login_doctor(req: DoctorLoginRequest, response: Response, request: Request):
-    """Authenticates doctor credentials and issues signed session bearer token with rate-limit protection."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-    elif request.client:
-        client_ip = request.client.host
-    else:
-        client_ip = "127.0.0.1"
-    _check_rate_limit(req.username, client_ip)
-    doctors = _ensure_doctors_db()
+def _is_demo_auth_enabled() -> bool:
+    """Demo auth endpoints are active only outside production unless ACUCALYX_DEMO_MODE=1."""
+    return os.getenv("ACUCALYX_ENV") != "production" or os.getenv("ACUCALYX_DEMO_MODE") == "1"
 
-    # Find doctor by username or email (case-insensitive and canonical match)
-    matched_doc: Optional[DoctorInDB] = None
-    req_canon = _canonical_username(req.username)
-    for d in doctors.values():
-        if _canonical_username(d.username) == req_canon or d.email.lower() == req.username.lower():
-            matched_doc = d
-            break
 
-    if not matched_doc or not verify_password(req.password, matched_doc.salt_hex, matched_doc.password_hash_hex):
-        _record_login_failure(req.username, client_ip)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid clinical credentials. Please check your username/email and password."
-        )
-
-    _reset_login_failures(req.username, client_ip)
-
-    # Transparent security upgrade for accounts with legacy 100k iteration hashes
-    try:
-        salt_bytes = bytes.fromhex(matched_doc.salt_hex)
-        key_legacy = hashlib.pbkdf2_hmac("sha256", req.password.encode("utf-8"), salt_bytes, PBKDF2_LEGACY_ITERATIONS)
-        if hmac.compare_digest(key_legacy.hex(), matched_doc.password_hash_hex):
-            new_salt, new_hash = hash_password(req.password, iterations=PBKDF2_RECOMMENDED_ITERATIONS)
-            matched_doc.salt_hex = new_salt
-            matched_doc.password_hash_hex = new_hash
-            doctors[matched_doc.doctor_id] = matched_doc
-            _save_doctors_db(doctors)
-            logger.info(f"Transparently upgraded password security to 600k iterations for {matched_doc.username}")
-    except Exception as e:
-        logger.warning(f"Legacy password upgrade check failed: {e}")
-
-    token = create_access_token(matched_doc.doctor_id, matched_doc.username, matched_doc.role)
-    doc_profile = Doctor(**matched_doc.model_dump(exclude={"salt_hex", "password_hash_hex"}))
-
+def _issue_token_response(doc: DoctorInDB, response: Response) -> TokenResponse:
+    """Issues a signed session token, sets the HttpOnly auth cookie, and returns TokenResponse."""
+    token = create_access_token(doc.doctor_id, doc.username, doc.role)
+    doc_profile = Doctor(**doc.model_dump(exclude={"salt_hex", "password_hash_hex"}))
     is_prod = os.getenv("ACUCALYX_ENV") == "production"
     response.set_cookie(
         key="acucalyx_token",
@@ -591,12 +661,57 @@ def login_doctor(req: DoctorLoginRequest, response: Response, request: Request):
     )
 
 
+@router.post("/login", response_model=TokenResponse)
+def login_doctor(req: DoctorLoginRequest, response: Response, request: Request):
+    """Authenticates doctor credentials and issues signed session bearer token with rate-limit protection."""
+    client_ip = _get_client_ip(request)
+    _check_rate_limit(req.username, client_ip)
+
+    with _DOCTORS_DB_LOCK:
+        doctors = _ensure_doctors_db()
+
+        # Find doctor by username or email (case-insensitive and canonical match)
+        matched_doc: Optional[DoctorInDB] = None
+        req_canon = _canonical_username(req.username)
+        for d in doctors.values():
+            if _canonical_username(d.username) == req_canon or d.email.lower() == req.username.lower():
+                matched_doc = d
+                break
+
+        if not matched_doc or not verify_password(req.password, matched_doc.salt_hex, matched_doc.password_hash_hex):
+            _record_login_failure(req.username, client_ip)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid clinical credentials. Please check your username/email and password."
+            )
+
+        _reset_login_failures(req.username, client_ip)
+
+        # Transparent security upgrade for accounts with legacy 100k iteration hashes
+        try:
+            salt_bytes = bytes.fromhex(matched_doc.salt_hex)
+            key_legacy = hashlib.pbkdf2_hmac("sha256", req.password.encode("utf-8"), salt_bytes, PBKDF2_LEGACY_ITERATIONS)
+            if hmac.compare_digest(key_legacy.hex(), matched_doc.password_hash_hex):
+                new_salt, new_hash = hash_password(req.password, iterations=PBKDF2_RECOMMENDED_ITERATIONS)
+                upgraded_doc = matched_doc.model_copy(update={"salt_hex": new_salt, "password_hash_hex": new_hash})
+                doctors[matched_doc.doctor_id] = upgraded_doc
+                _save_doctors_db(doctors)
+                matched_doc = upgraded_doc
+                logger.info(f"Transparently upgraded password security to 600k iterations for {matched_doc.username}")
+        except Exception as e:
+            logger.warning(f"Legacy password upgrade check failed: {e}")
+
+    return _issue_token_response(matched_doc, response)
+
+
 @router.post("/register", response_model=TokenResponse)
-def register_doctor(req: DoctorRegisterRequest, response: Response):
+def register_doctor(req: DoctorRegisterRequest, response: Response, request: Request):
     """
     Registers a new doctor profile with strict role validation and collision prevention.
     Privileged roles (CHIEF_SURGEON, ADMIN) cannot be self-assigned.
     """
+    _check_endpoint_rate_limit("register", _get_client_ip(request), MAX_REGISTER_ATTEMPTS, ENDPOINT_RATE_WINDOW_SECONDS)
+
     is_prod = os.getenv("ACUCALYX_ENV") == "production"
     if is_prod and os.getenv("ACUCALYX_ALLOW_REGISTRATION", "0") != "1":
         raise HTTPException(
@@ -611,8 +726,6 @@ def register_doctor(req: DoctorRegisterRequest, response: Response):
             detail="Password policy requirement: minimum 8 characters, at least one uppercase letter and one number."
         )
 
-    doctors = _ensure_doctors_db()
-
     # Role privilege escalation check
     requested_role = req.role.upper().strip()
     if requested_role in ("CHIEF_SURGEON", "ADMIN"):
@@ -624,58 +737,107 @@ def register_doctor(req: DoctorRegisterRequest, response: Response):
     allowed_self_roles = {"ATTENDING_SURGEON", "FELLOW", "RESIDENT", "RADIOLOGIST"}
     assigned_role = requested_role if requested_role in allowed_self_roles else "ATTENDING_SURGEON"
 
-    # Check if canonical username or email already exists (treats '.', '_', '-' as identical to block account takeover)
-    req_canon = _canonical_username(req.username)
-    for d in doctors.values():
-        if _canonical_username(d.username) == req_canon:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already in use by another physician.")
-        if d.email.lower() == req.email.lower():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email address is already registered.")
+    with _DOCTORS_DB_LOCK:
+        doctors = _ensure_doctors_db()
 
-    # Unique random doctor ID to prevent ID collision and takeover
-    doctor_id = f"DOC_{secrets.token_hex(6).upper()}"
-    while doctor_id in doctors:
+        # Check if canonical username or email already exists (treats '.', '_', '-' as identical to block account takeover)
+        req_canon = _canonical_username(req.username)
+        for d in doctors.values():
+            if _canonical_username(d.username) == req_canon:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already in use by another physician.")
+            if d.email.lower() == req.email.lower():
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email address is already registered.")
+
+        # Unique random doctor ID to prevent ID collision and takeover
         doctor_id = f"DOC_{secrets.token_hex(6).upper()}"
+        while doctor_id in doctors:
+            doctor_id = f"DOC_{secrets.token_hex(6).upper()}"
 
-    salt, pwd_hash = hash_password(req.password, iterations=PBKDF2_RECOMMENDED_ITERATIONS)
+        salt, pwd_hash = hash_password(req.password, iterations=PBKDF2_RECOMMENDED_ITERATIONS)
 
-    new_doc = DoctorInDB(
-        doctor_id=doctor_id,
-        username=req.username,
-        full_name=req.full_name,
-        title=req.title,
-        department=req.department,
-        institution=req.institution,
-        npi=req.npi,
-        email=req.email,
-        role=assigned_role,
-        avatar_color=secrets.choice(["#0284c7", "#047857", "#2563eb", "#7c3aed", "#d97706"]),
-        salt_hex=salt,
-        password_hash_hex=pwd_hash,
-        created_at=datetime.now(timezone.utc).isoformat()
+        new_doc = DoctorInDB(
+            doctor_id=doctor_id,
+            username=req.username,
+            full_name=req.full_name,
+            title=req.title,
+            department=req.department,
+            institution=req.institution,
+            npi=req.npi,
+            email=req.email,
+            role=assigned_role,
+            avatar_color=secrets.choice(["#0284c7", "#047857", "#2563eb", "#7c3aed", "#d97706"]),
+            salt_hex=salt,
+            password_hash_hex=pwd_hash,
+            created_at=datetime.now(timezone.utc).isoformat()
+        )
+
+        doctors[doctor_id] = new_doc
+        _save_doctors_db(doctors)
+
+    logger.info(f"Registered new physician: {new_doc.full_name} ({doctor_id}) with role {assigned_role}")
+    return _issue_token_response(new_doc, response)
+
+
+@router.get("/demo-profiles", response_model=List[Doctor])
+def list_demo_profiles():
+    """
+    Lists non-production demo clinician profiles for passwordless rehearsal sign-in.
+    Disabled in production unless ACUCALYX_DEMO_MODE=1.
+    """
+    if not _is_demo_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo profiles are disabled in production mode."
+        )
+    doctors = _ensure_doctors_db()
+    profiles: List[Doctor] = []
+    for item in DEFAULT_DOCTORS:
+        existing = doctors.get(item["doctor_id"])
+        if existing:
+            profiles.append(Doctor(**existing.model_dump(exclude={"salt_hex", "password_hash_hex"})))
+        else:
+            profiles.append(Doctor(**{k: v for k, v in item.items() if k != "password"}))
+    return profiles
+
+
+@router.post("/demo-login", response_model=TokenResponse)
+def demo_login(req: DemoLoginRequest, response: Response):
+    """
+    Passwordless sign-in for registered demo clinician profiles.
+    Active only when ACUCALYX_ENV != 'production' (or ACUCALYX_DEMO_MODE == '1').
+    """
+    if not _is_demo_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled in production mode."
+        )
+
+    req_canon = _canonical_username(req.username)
+    demo_template = next(
+        (item for item in DEFAULT_DOCTORS if _canonical_username(item["username"]) == req_canon),
+        None
     )
+    if not demo_template:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Demo profile '{req.username}' not found."
+        )
 
-    doctors[doctor_id] = new_doc
-    _save_doctors_db(doctors)
+    with _DOCTORS_DB_LOCK:
+        doctors = _ensure_doctors_db()
+        matched_doc = doctors.get(demo_template["doctor_id"])
+        if not matched_doc:
+            salt, pwd_hash = hash_password(demo_template["password"], iterations=PBKDF2_RECOMMENDED_ITERATIONS)
+            matched_doc = DoctorInDB(
+                **{k: v for k, v in demo_template.items() if k != "password"},
+                salt_hex=salt,
+                password_hash_hex=pwd_hash,
+                created_at=datetime.now(timezone.utc).isoformat()
+            )
+            doctors[matched_doc.doctor_id] = matched_doc
+            _save_doctors_db(doctors)
 
-    token = create_access_token(doctor_id, new_doc.username, new_doc.role)
-    doc_profile = Doctor(**new_doc.model_dump(exclude={"salt_hex", "password_hash_hex"}))
-
-    logger.info(f"Registered new physician: {doc_profile.full_name} ({doctor_id}) with role {assigned_role}")
-    response.set_cookie(
-        key="acucalyx_token",
-        value=token,
-        httponly=True,
-        secure=is_prod,
-        samesite="strict" if is_prod else "lax",
-        max_age=TOKEN_EXPIRY_HOURS * 3600
-    )
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        expires_in_seconds=TOKEN_EXPIRY_HOURS * 3600,
-        doctor=doc_profile
-    )
+    return _issue_token_response(matched_doc, response)
 
 
 @router.get("/me", response_model=Doctor)
@@ -694,6 +856,7 @@ def list_department_doctors(current_doctor: Doctor = Depends(get_current_doctor)
 @router.post("/logout")
 def logout_doctor(request: Request, response: Response, authorization: Optional[str] = Header(None)):
     """Invalidates client credentials and registers token signature in revocation blacklist."""
+    _check_endpoint_rate_limit("logout", _get_client_ip(request), MAX_LOGOUT_ATTEMPTS, ENDPOINT_RATE_WINDOW_SECONDS)
     token = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
