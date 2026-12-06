@@ -16,6 +16,11 @@ from scipy import ndimage
 from acucalyx.geometry.coordinates import SpatialOrientation
 
 
+# Physical margin around the kidney envelope that is still searched for calculi
+# (catches stones in a dilated pelvis / infundibulum).
+KIDNEY_SEARCH_MARGIN_MM = 5.0
+
+
 @dataclass
 class RawStoneCandidate:
     """A raw detected stone cluster before full characterization."""
@@ -50,15 +55,12 @@ def detect_stone_candidates(
     # If kidney mask is provided, expand slightly (dilation by 5mm) to catch stones in dilated pelvis
     search_volume = ct_volume_hu.copy()
     if kidney_mask is not None and np.any(kidney_mask):
-        spacing = spatial_orientation.spacing
-        # Estimate structuring element radius in voxels (~5 mm dilation)
-        dilate_voxels = np.maximum(1, np.round(5.0 / spacing)).astype(int)
-        struct_elem = ndimage.generate_binary_structure(3, 1)
-        expanded_kidney = ndimage.binary_dilation(
-            kidney_mask > 0, 
-            structure=struct_elem, 
-            iterations=int(np.max(dilate_voxels))
-        )
+        # Dilate by a true physical distance. A voxel-count dilation using the *largest* per-axis
+        # iteration count over-dilates coarse axes (e.g. 5 mm slices dilated 7 times = 35 mm in Z).
+        # The anisotropic Euclidean distance transform honours the real spacing on every axis.
+        spacing = np.asarray(spatial_orientation.spacing, dtype=np.float64)
+        dist_mm = ndimage.distance_transform_edt(~(kidney_mask > 0), sampling=spacing)
+        expanded_kidney = dist_mm <= KIDNEY_SEARCH_MARGIN_MM
         search_volume[~expanded_kidney] = -1000.0
     
     # 26-connectivity structuring element

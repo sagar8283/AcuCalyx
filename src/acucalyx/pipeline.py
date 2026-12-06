@@ -173,7 +173,11 @@ def segment_heuristic_anatomy(
     masks = AnatomicalCorridorMasks(spatial_orientation=spatial_orientation)
     rows, cols, slices = volume_hu.shape
     dx, dy, dz = spatial_orientation.spacing
-    origin = spatial_orientation.origin
+    # Physical (LPS) Z of the volume centre, honouring the series origin and orientation
+    # (the old `slices * dz / 2` silently assumed origin z == 0 and an axis-aligned grid).
+    mid_z_phys = float(spatial_orientation.voxel_to_physical(
+        [(rows - 1) / 2.0, (cols - 1) / 2.0, (slices - 1) / 2.0]
+    )[2])
 
     # Memory-optimized coordinate grids in physical space via broadcasting (FIX-10)
     i_idx = np.arange(rows, dtype=np.float32)[:, None, None]
@@ -190,7 +194,7 @@ def segment_heuristic_anatomy(
     expected_kc = known_kidney_center if known_kidney_center is not None else np.array([
         20.0 if target_side.lower() == "left" else -20.0,
         10.0,
-        (slices * dz) / 2.0
+        mid_z_phys
     ])
 
     # 1. Ribs & Bone (> 250 HU)
@@ -236,8 +240,7 @@ def segment_heuristic_anatomy(
         )
         kidney_mask = kidney_hu_candidate & (dist_to_center <= 55.0)
     else:
-        # Expected retroperitoneal renal fossa location:
-        expected_kc = np.array([20.0 if target_side.lower() == "left" else -20.0, 10.0, (slices * dz) / 2.0])
+        # Expected retroperitoneal renal fossa location is `expected_kc` (computed above)
         labeled, num_features = ndimage.label(kidney_hu_candidate)
         if num_features > 0:
             best_idx = 1
@@ -248,11 +251,9 @@ def segment_heuristic_anatomy(
                 if sz < 100:  # ignore micro specks
                     continue
                 c_coords = np.argwhere(comp)
-                mean_pos = np.array([
-                    origin[0] + np.mean(c_coords[:, 1]) * dx,
-                    origin[1] + np.mean(c_coords[:, 0]) * dy,
-                    origin[2] + np.mean(c_coords[:, 2]) * dz
-                ])
+                # Voxel order is [row, col, slice]; map the mean voxel through the full affine
+                # (the affine is linear, so this equals the mean of the physical positions).
+                mean_pos = spatial_orientation.voxel_to_physical(np.mean(c_coords, axis=0))
                 # Proximity to retroperitoneal renal fossa
                 dist = np.linalg.norm(mean_pos - expected_kc)
                 if dist < best_score:

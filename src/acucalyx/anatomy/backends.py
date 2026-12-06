@@ -377,7 +377,7 @@ def get_segmentation_backend(backend_type: str = "heuristic", **kwargs) -> Anato
         return TotalSegmentatorBackend(**kwargs)
     elif b_type in ("pcnl_specialized", "pcnl"):
         return PcnlSpecializedModelBackend(**kwargs)
-    elif b_type == "nnumet":
+    elif b_type in ("nnunet", "nnumet"):  # "nnumet" is a deprecated misspelling kept as an alias
         return NnUNetBackend(**kwargs)
     elif b_type == "manual":
         return ManualReferenceMaskBackend(**kwargs)

@@ -50,6 +50,18 @@ class IntercostalRiskEvaluation:
     clinical_advisory: str
 
 
+def _mask_max_physical_z(mask: np.ndarray, spatial: SpatialOrientation) -> float:
+    """
+    Highest physical (LPS) Z of any voxel in `mask`.
+
+    Mask axes are [row, col, slice]; converting only the slice index with
+    `index * spacing[2]` ignores the series origin and orientation, so the rib level was
+    compared against trajectory points (which are in LPS mm) in a different frame.
+    """
+    voxels = np.argwhere(mask)
+    return float(np.max(spatial.voxel_to_physical(voxels)[:, 2]))
+
+
 def evaluate_thoracic_access_risk(
     trajectory_points_lps: np.ndarray,
     lung_mask: np.ndarray,
@@ -100,14 +112,14 @@ def evaluate_thoracic_access_risk(
     crosses_diaphragm = False
 
     if rib_11_mask is not None and np.any(rib_11_mask):
-        rib_11_z_max = np.max(np.where(rib_11_mask)[2]) * spacing[2]
+        rib_11_z_max = _mask_max_physical_z(rib_11_mask, spatial)
         traj_z_max = np.max(trajectory_points_lps[:, 2])
         if traj_z_max >= rib_11_z_max:
             supracostal_level = "SUPRACOSTAL_11"
             crosses_diaphragm = True
 
     if supracostal_level == "SUBCOSTAL" and rib_12_mask is not None and np.any(rib_12_mask):
-        rib_12_z_max = np.max(np.where(rib_12_mask)[2]) * spacing[2]
+        rib_12_z_max = _mask_max_physical_z(rib_12_mask, spatial)
         traj_z_max = np.max(trajectory_points_lps[:, 2])
         if traj_z_max >= rib_12_z_max:
             supracostal_level = "INTERCOSTAL_11_12"
