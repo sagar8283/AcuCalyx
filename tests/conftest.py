@@ -53,3 +53,31 @@ def clean_ephemeral_test_cases():
             if p.is_dir() and p.name not in baseline_folders:
                 if p.name.startswith(("DEMO_PHANTOM_", "PATIENT_TEST_", "CASE_slip_", "CASE_malicious_")):
                     shutil.rmtree(p, ignore_errors=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def preserve_tracked_data_json_state():
+    """
+    Snapshots tracked/runtime JSON state files in data/ before the pytest session
+    and restores them on teardown so test runs never leave `git status` dirty.
+    """
+    data_dir = Path(__file__).resolve().parent.parent / "data"
+    targets = [
+        data_dir / "federated_learning_state.json",
+        data_dir / "doctors.json",
+        data_dir / "revoked_tokens.json",
+    ]
+    snapshots = {
+        path: (path.read_bytes() if path.exists() else None)
+        for path in targets
+    }
+
+    yield
+
+    for path, original_bytes in snapshots.items():
+        if original_bytes is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(original_bytes)
+
