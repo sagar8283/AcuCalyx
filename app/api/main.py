@@ -47,6 +47,7 @@ from app.api.case_store import (
     enrich_case_patient_metadata,
     resolve_case_input_path,
     verify_case_access,
+    case_rmw_lock,
 )
 from app.api.auth import Doctor, get_current_doctor, DATA_DIR, DOCTORS_FILE, DEFAULT_DOCTORS
 from app.api.schemas import (
@@ -73,10 +74,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIR = BASE_DIR / "app" / "frontend"
 FRONTEND_DIR.mkdir(parents=True, exist_ok=True)
 
+_IS_PRODUCTION = os.getenv("ACUCALYX_ENV") == "production"
+
 app = FastAPI(
     title="AcuCalyx™ Clinical Decision Support API",
     version="2.1.0",
-    description="Computational Planning and Virtual Fluoroscopy Simulator for Percutaneous Nephrolithotomy (PCNL)"
+    description="Computational Planning and Virtual Fluoroscopy Simulator for Percutaneous Nephrolithotomy (PCNL)",
+    docs_url=None if _IS_PRODUCTION else "/docs",
+    redoc_url=None if _IS_PRODUCTION else "/redoc",
+    openapi_url=None if _IS_PRODUCTION else "/openapi.json",
 )
 
 _cors_env = os.getenv("ACUCALYX_CORS_ORIGINS")
@@ -112,8 +118,12 @@ async def security_and_cache_headers(request, call_next):
     if os.getenv("ACUCALYX_ENV") == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-    # Optimized Cache-Control: Cache vendor assets, revalidate application resources
-    if path.startswith("/vendor/") or "/assets/" in path:
+    # Optimized Cache-Control: Never cache clinical /api/* responses; cache static vendor assets
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    elif path.startswith("/vendor/") or "/assets/" in path:
         response.headers["Cache-Control"] = "public, max-age=86400"
     elif path == "/" or path.endswith((".html", ".js", ".css", ".json")):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -199,9 +209,21 @@ def list_cases(
     Lists registered cases with strict patient data privacy scoping.
     Guarantees that attending physicians only access their assigned patients unless authorized.
     """
+    is_privileged = current_doctor.role in ("CHIEF_SURGEON", "ADMIN")
+    if all_cases and not is_privileged:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: Cross-department case listing requires CHIEF_SURGEON or ADMIN privileges."
+        )
+    if doctor_id and doctor_id != current_doctor.doctor_id and not is_privileged:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: Cannot query cases assigned to another clinician."
+        )
+
     results = []
     effective_doctor_filter = doctor_id
-    if not effective_doctor_filter and not all_cases and current_doctor.role != "CHIEF_SURGEON":
+    if not effective_doctor_filter and not all_cases and not is_privileged:
         effective_doctor_filter = current_doctor.doctor_id
 
     for case_folder in sorted(CASES_DIR.iterdir()):
@@ -390,10 +412,9 @@ def _process_and_deidentify_upload(
             try:
                 import pydicom
                 ds = pydicom.dcmread(str(dcm_file), force=True)
-                if hasattr(ds, "PatientName") or hasattr(ds, "PatientID") or hasattr(ds, "InstitutionName"):
-                    scrubbed = phi_guard.deidentify(ds)
-                    scrubbed.save_as(str(dcm_file))
-                    scrubbed_count += 1
+                scrubbed = phi_guard.deidentify(ds)
+                scrubbed.save_as(str(dcm_file))
+                scrubbed_count += 1
             except Exception as e:
                 logger.error(f"Fail-closed: DICOM de-identification failed on {dcm_file.name}: {e}")
                 shutil.rmtree(case_dir, ignore_errors=True)
@@ -441,11 +462,19 @@ async def upload_case(
     current_doctor: Doctor = Depends(get_current_doctor)
 ):
     """Uploads a CT series with HIPAA de-identification and doctor privacy vault containment."""
-    raw_filename = file.filename or "uploaded_ct"
-    safe_filename = Path(raw_filename).name
+    raw_filename = file.filename or ""
+    safe_filename = Path(raw_filename.replace("\\", "/")).name
     safe_filename = re.sub(r"[^A-Za-z0-9_.-]", "_", safe_filename)
     if not safe_filename or safe_filename.startswith("."):
-        safe_filename = f"series_{datetime.now().strftime('%H%M%S')}.dcm"
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid upload filename. Supported formats: .zip, .dcm, .nii, .nii.gz."
+        )
+    if not safe_filename.lower().endswith((".zip", ".dcm", ".nii", ".nii.gz")):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file extension for '{safe_filename}'. Only .zip, .dcm, .nii, and .nii.gz are accepted."
+        )
 
     stem = Path(safe_filename).stem.replace(".nii", "").replace(" ", "_")
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", stem)[:24]
@@ -805,58 +834,76 @@ def get_candidate_trajectories(case_id: str, meta: Dict[str, Any] = Depends(veri
 
 @app.post("/api/cases/{case_id}/select")
 @app.post("/api/cases/{case_id}/trajectories/select")
-def select_candidate_trajectory(case_id: str, req: TrajectorySelectionRequest, meta: Dict[str, Any] = Depends(verify_case_access)):
+def select_candidate_trajectory(
+    case_id: str,
+    req: TrajectorySelectionRequest,
+    meta: Dict[str, Any] = Depends(verify_case_access),
+    current_doctor: Doctor = Depends(get_current_doctor),
+):
     """
     Clinician approves a candidate trajectory.
     Validates candidate existence against generated plan artifacts,
     guards against stale plans, logs auditable event, and transitions case state to CLINICIAN_REVIEW.
     """
     case_dir = get_case_dir(case_id)
+    authenticated_clinician = current_doctor.doctor_id
 
-    # Guard 1: Stale plan rejection
-    if meta.get("is_stale", False):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot select candidate trajectory on a stale plan. Re-planning is required following clinician overrides."
+    with case_rmw_lock(case_id):
+        meta = load_case_meta(case_id)
+
+        # Guard 1: Stale plan rejection
+        if meta.get("is_stale", False):
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot select candidate trajectory on a stale plan. Re-planning is required following clinician overrides."
+            )
+
+        # Guard 2: Candidate artifacts existence
+        c_file = case_dir / "artifacts" / "candidates.json"
+        if not c_file.is_file():
+            raise HTTPException(
+                status_code=400,
+                detail="No generated candidate trajectories found for this case. Plan generation must be completed before trajectory selection."
+            )
+
+        try:
+            with open(c_file, "r") as f:
+                cands = json.load(f)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to read candidates artifact: {str(e)}")
+
+        valid_candidate_ids = [c.get("candidate_id") for c in cands if isinstance(c, dict) and "candidate_id" in c]
+        if req.candidate_id not in valid_candidate_ids:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Candidate trajectory '{req.candidate_id}' not found for case '{case_id}'. Available candidates: {valid_candidate_ids}"
+            )
+
+        meta["active_candidate_id"] = req.candidate_id
+        meta["state"] = CaseState.CLINICIAN_REVIEW.value
+        meta["clinical_notice"] = f"Trajectory {req.candidate_id} selected by {current_doctor.full_name} ({authenticated_clinician})."
+        save_case_meta(case_id, meta)
+
+        log_case_audit_event(
+            case_id,
+            "TRAJECTORY_SELECTED",
+            {
+                "candidate_id": req.candidate_id,
+                "rationale": req.clinical_rationale,
+                "doctor_id": authenticated_clinician,
+            },
+            user=authenticated_clinician
         )
-
-    # Guard 2: Candidate artifacts existence
-    c_file = case_dir / "artifacts" / "candidates.json"
-    if not c_file.is_file():
-        raise HTTPException(
-            status_code=400,
-            detail="No generated candidate trajectories found for this case. Plan generation must be completed before trajectory selection."
-        )
-
-    try:
-        with open(c_file, "r") as f:
-            cands = json.load(f)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to read candidates artifact: {str(e)}")
-
-    valid_candidate_ids = [c.get("candidate_id") for c in cands if isinstance(c, dict) and "candidate_id" in c]
-    if req.candidate_id not in valid_candidate_ids:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Candidate trajectory '{req.candidate_id}' not found for case '{case_id}'. Available candidates: {valid_candidate_ids}"
-        )
-
-    meta["active_candidate_id"] = req.candidate_id
-    meta["state"] = CaseState.CLINICIAN_REVIEW.value
-    meta["clinical_notice"] = f"Trajectory {req.candidate_id} selected by {req.clinician_id}."
-    save_case_meta(case_id, meta)
-
-    log_case_audit_event(
-        case_id,
-        "TRAJECTORY_SELECTED",
-        {"candidate_id": req.candidate_id, "rationale": req.clinical_rationale},
-        user=req.clinician_id
-    )
     return {"status": "success", "active_candidate_id": req.candidate_id, "state": meta["state"]}
 
 
 @app.post("/api/cases/{case_id}/override")
-def clinician_override(case_id: str, req: ManualOverrideRequest, meta: Dict[str, Any] = Depends(verify_case_access)):
+def clinician_override(
+    case_id: str,
+    req: ManualOverrideRequest,
+    meta: Dict[str, Any] = Depends(verify_case_access),
+    current_doctor: Doctor = Depends(get_current_doctor),
+):
     """
     Clinician overrides an anatomical contour or target coordinate.
     Adheres strictly to AcuCalyx v2.1 governance: marks downstream plan as STALE,
@@ -865,44 +912,49 @@ def clinician_override(case_id: str, req: ManualOverrideRequest, meta: Dict[str,
     case_dir = get_case_dir(case_id)
     artifacts_dir = case_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    authenticated_clinician = current_doctor.doctor_id
 
-    meta["is_stale"] = True
-    meta["active_candidate_id"] = None
-    meta["override_pending"] = True
-    meta["clinical_notice"] = (
-        f"OVERRIDE RECORDED: Manual override requested ({req.override_type}). "
-        "Downstream plan invalidated and marked STALE. Re-planning required."
-    )
+    with case_rmw_lock(case_id):
+        meta = load_case_meta(case_id)
 
-    override_record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "clinician_id": req.clinician_id,
-        "override_type": req.override_type,
-        "target_calyx_id": req.target_calyx_id,
-        "coordinates": req.modified_coordinates_lps,
-        "reason": req.reason
-    }
+        meta["is_stale"] = True
+        meta["active_candidate_id"] = None
+        meta["override_pending"] = True
+        meta["clinical_notice"] = (
+            f"OVERRIDE RECORDED: Manual override requested ({req.override_type}). "
+            "Downstream plan invalidated and marked STALE. Re-planning required."
+        )
 
-    pending = meta.get("pending_overrides", [])
-    pending.append(override_record)
-    meta["pending_overrides"] = pending
-    save_case_meta(case_id, meta)
+        override_record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "clinician_id": authenticated_clinician,
+            "clinician_name": current_doctor.full_name,
+            "override_type": req.override_type,
+            "target_calyx_id": req.target_calyx_id,
+            "coordinates": req.modified_coordinates_lps,
+            "reason": req.reason
+        }
 
-    try:
-        ovr_path = artifacts_dir / "pending_overrides.json"
-        tmp_ovr = ovr_path.with_suffix(f".tmp_{secrets.token_hex(4)}")
-        with open(tmp_ovr, "w", encoding="utf-8") as f:
-            json.dump(pending, f, indent=2)
-        tmp_ovr.replace(ovr_path)
-    except Exception as e:
-        logger.warning(f"Could not persist pending overrides artifact: {e}")
+        pending = meta.get("pending_overrides", [])
+        pending.append(override_record)
+        meta["pending_overrides"] = pending
+        save_case_meta(case_id, meta)
 
-    log_case_audit_event(
-        case_id,
-        "MANUAL_OVERRIDE_RECORDED",
-        override_record,
-        user=req.clinician_id
-    )
+        try:
+            ovr_path = artifacts_dir / "pending_overrides.json"
+            tmp_ovr = ovr_path.with_suffix(f".tmp_{secrets.token_hex(4)}")
+            with open(tmp_ovr, "w", encoding="utf-8") as f:
+                json.dump(pending, f, indent=2)
+            tmp_ovr.replace(ovr_path)
+        except Exception as e:
+            logger.warning(f"Could not persist pending overrides artifact: {e}")
+
+        log_case_audit_event(
+            case_id,
+            "MANUAL_OVERRIDE_RECORDED",
+            override_record,
+            user=authenticated_clinician
+        )
     return {
         "status": "OVERRIDE_RECORDED_PENDING_RECOMPUTATION",
         "is_stale": True,
@@ -1126,15 +1178,25 @@ def get_case_mesh(
     meta: Dict[str, Any] = Depends(verify_case_access)
 ):
     """Streams binary GLB 3D surface meshes for Three.js WebGL visualization."""
+    if not mesh_name or "/" in mesh_name or "\\" in mesh_name or ".." in mesh_name:
+        raise HTTPException(status_code=400, detail="Invalid mesh filename.")
+    safe_mesh_name = Path(mesh_name).name
+    if not safe_mesh_name or safe_mesh_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid mesh filename.")
+
     case_dir = get_case_dir(case_id)
-    clean_name = mesh_name if mesh_name.endswith(".glb") else f"{mesh_name}.glb"
-    mesh_path = case_dir / "artifacts" / "meshes" / clean_name
+    clean_name = safe_mesh_name if safe_mesh_name.endswith(".glb") else f"{safe_mesh_name}.glb"
+    meshes_dir = (case_dir / "artifacts" / "meshes").resolve()
+    mesh_path = (meshes_dir / clean_name).resolve()
+    if not mesh_path.is_relative_to(meshes_dir):
+        raise HTTPException(status_code=400, detail="Invalid mesh path.")
     is_synthetic_template = False
 
     if not mesh_path.is_file():
         is_demo = meta.get("is_demo", False)
-        preview_mesh = BASE_DIR / "data" / "anatomical_preview" / clean_name
-        if is_demo and preview_mesh.is_file():
+        preview_dir = (BASE_DIR / "data" / "anatomical_preview").resolve()
+        preview_mesh = (preview_dir / clean_name).resolve()
+        if is_demo and preview_mesh.is_relative_to(preview_dir) and preview_mesh.is_file():
             mesh_path = preview_mesh
             is_synthetic_template = True
         else:
@@ -1677,9 +1739,18 @@ def download_planning_report(case_id: str, meta: Dict[str, Any] = Depends(verify
 @app.get("/api/cases/{case_id}/keyframes/{keyframe_name}")
 def get_case_keyframe(case_id: str, keyframe_name: str, meta: Dict[str, Any] = Depends(verify_case_access)):
     """Streams server-rendered keyframe PNG image (axial, coronal, bullseye)."""
-    clean_name = keyframe_name if keyframe_name.endswith(".png") else f"{keyframe_name}.png"
+    if not keyframe_name or "/" in keyframe_name or "\\" in keyframe_name or ".." in keyframe_name:
+        raise HTTPException(status_code=400, detail="Invalid keyframe filename.")
+    safe_kf_name = Path(keyframe_name).name
+    if not safe_kf_name or safe_kf_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid keyframe filename.")
+
+    clean_name = safe_kf_name if safe_kf_name.endswith(".png") else f"{safe_kf_name}.png"
     case_dir = get_case_dir(case_id)
-    kf_path = case_dir / "artifacts" / "keyframes" / clean_name
+    kf_dir = (case_dir / "artifacts" / "keyframes").resolve()
+    kf_path = (kf_dir / clean_name).resolve()
+    if not kf_path.is_relative_to(kf_dir):
+        raise HTTPException(status_code=400, detail="Invalid keyframe path.")
 
     if not kf_path.is_file():
         try:
@@ -1690,9 +1761,11 @@ def get_case_keyframe(case_id: str, keyframe_name: str, meta: Dict[str, Any] = D
 
     is_synthetic_template = False
     if not kf_path.is_file():
-        # Check canonical reference preview keyframes
-        preview_kf = BASE_DIR / "data" / "anatomical_preview" / "keyframes" / clean_name
-        if preview_kf.is_file():
+        # Block synthetic preview keyframe fallback for non-demo patient cases
+        is_demo = meta.get("is_demo", False)
+        preview_kf_dir = (BASE_DIR / "data" / "anatomical_preview" / "keyframes").resolve()
+        preview_kf = (preview_kf_dir / clean_name).resolve()
+        if is_demo and preview_kf.is_relative_to(preview_kf_dir) and preview_kf.is_file():
             kf_path = preview_kf
             is_synthetic_template = True
         else:

@@ -5,6 +5,7 @@ Provides central, thread-safe, secure management of case records, metadata,
 and audit logs with strict directory traversal prevention and input validation.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -15,13 +16,34 @@ import secrets
 import shutil
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
 
 from fastapi import Depends, HTTPException
 from app.api.auth import Doctor, get_current_doctor
 
 _CASE_META_LOCK = threading.Lock()
 _AUDIT_LOG_LOCK = threading.Lock()
+_CASE_LOCKS_GUARD = threading.Lock()
+_CASE_LOCKS: Dict[str, threading.RLock] = {}
+
+
+def get_case_lock(case_id: str) -> threading.RLock:
+    """Returns a reentrant per-case lock for serialized read-modify-write operations."""
+    c_id = validate_case_id(case_id)
+    with _CASE_LOCKS_GUARD:
+        lock = _CASE_LOCKS.get(c_id)
+        if lock is None:
+            lock = threading.RLock()
+            _CASE_LOCKS[c_id] = lock
+        return lock
+
+
+@contextmanager
+def case_rmw_lock(case_id: str) -> Iterator[None]:
+    """Context manager holding the per-case RMW lock for the given case_id."""
+    lock = get_case_lock(case_id)
+    with lock:
+        yield
 
 
 def _atomic_replace_with_retry(src_path: Path, dst_path: Path, max_attempts: int = 5) -> None:
@@ -78,52 +100,59 @@ def get_case_meta_path(case_id: str) -> Path:
 def resolve_case_input_path(case_id: str, meta: Optional[Dict[str, Any]] = None) -> Path:
     """
     Resolve the source imaging path (NIfTI volume or DICOM directory) for a case
-    in a fully portable, container-friendly, cross-platform manner.
-    Guarantees resolution even when cases were created on a different host OS or path.
+    in a fully portable, container-friendly, cross-platform manner while strictly
+    enforcing containment inside case_dir.
     """
     if meta is None:
         meta = load_case_meta(case_id)
     case_dir = get_case_dir(case_id)
+    resolved_case_dir = case_dir.resolve()
 
     raw_p = meta.get("input_path")
     if raw_p:
-        p = Path(raw_p)
-        # 1. Direct path exists on disk
-        if p.exists():
-            return p
+        p = Path(str(raw_p))
+        # 1. Direct path only if strictly contained within case_dir
+        try:
+            resolved_p = p.resolve()
+            if resolved_p.is_relative_to(resolved_case_dir) and resolved_p.exists():
+                return resolved_p
+        except Exception:
+            pass
 
-        # 2. Relative to case_dir
+        # 2. Relative to case_dir (with strict containment)
         if not p.is_absolute():
-            cand = case_dir / p
-            if cand.exists():
+            cand = (case_dir / p).resolve()
+            if cand.is_relative_to(resolved_case_dir) and cand.exists():
                 return cand
 
-        # 3. Absolute path from another host (e.g. Windows path on Linux Docker)
-        cand_raw = case_dir / "raw" / p.name
-        if cand_raw.exists():
-            return cand_raw
+        # 3. Safe basename fallback inside case_dir (handles cross-host paths without escaping)
+        safe_name = Path(str(raw_p).replace("\\", "/")).name
+        if safe_name and safe_name not in (".", ".."):
+            cand_raw = (case_dir / "raw" / safe_name).resolve()
+            if cand_raw.is_relative_to(resolved_case_dir) and cand_raw.exists():
+                return cand_raw
 
-        cand_direct = case_dir / p.name
-        if cand_direct.exists():
-            return cand_direct
+            cand_direct = (case_dir / safe_name).resolve()
+            if cand_direct.is_relative_to(resolved_case_dir) and cand_direct.exists():
+                return cand_direct
 
     # 4. Fallback search inside case_dir/raw
-    raw_dir = case_dir / "raw"
-    if raw_dir.is_dir():
-        phantom_p = raw_dir / "phantom.nii.gz"
-        if phantom_p.exists():
+    raw_dir = (case_dir / "raw").resolve()
+    if raw_dir.is_relative_to(resolved_case_dir) and raw_dir.is_dir():
+        phantom_p = (raw_dir / "phantom.nii.gz").resolve()
+        if phantom_p.is_relative_to(resolved_case_dir) and phantom_p.exists():
             return phantom_p
         for f in sorted(raw_dir.glob("*.nii*")):
-            if f.is_file():
-                return f
+            if f.is_file() and f.resolve().is_relative_to(resolved_case_dir):
+                return f.resolve()
         for d in sorted(raw_dir.iterdir()):
-            if d.is_dir() and any(d.glob("*.dcm")):
-                return d
+            if d.is_dir() and d.resolve().is_relative_to(resolved_case_dir) and any(d.glob("*.dcm")):
+                return d.resolve()
         if any(raw_dir.glob("*.dcm")):
             return raw_dir
 
     # 5. Default fallback path within case_dir
-    return case_dir / "raw" / "phantom.nii.gz"
+    return (case_dir / "raw" / "phantom.nii.gz").resolve()
 
 
 def enrich_case_patient_metadata(meta: Dict[str, Any], doctor_id: Optional[str] = None, doctor_name: Optional[str] = None) -> Dict[str, Any]:
