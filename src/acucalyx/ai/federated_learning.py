@@ -72,6 +72,7 @@ class PrivacyAuditEntry(BaseModel):
     delta: float
     status: str = "COMMITTED"
     privacy_proof_hash: str
+    data_source: str = "REAL"
 
 
 class FederatedTrainingRound(BaseModel):
@@ -81,7 +82,8 @@ class FederatedTrainingRound(BaseModel):
     participating_doctors: List[str] = []
     cases_aggregated: int = 0
     mean_training_loss: float = 0.0
-    consensus_accuracy: float = 0.0
+    consensus_accuracy: Optional[float] = None
+    evaluation_basis: str = "SYNTHETIC_REFERENCE_SET"
     total_epsilon_spent: float = 0.0
 
 
@@ -322,8 +324,7 @@ class FederatedCoordinator:
                     self.audit_log = []
                     self.history = []
 
-            # Default initial history
-            self._seed_initial_history()
+            # Start clean with empty history and audit_log (no fabricated seed metrics)
             self._save_state()
 
     def _save_state(self) -> None:
@@ -370,70 +371,44 @@ class FederatedCoordinator:
                     except Exception:
                         pass
 
-    def _seed_initial_history(self) -> None:
-        """Seeds realistic historical rounds demonstrating clinical verification."""
-        t1 = "2026-10-14T08:30:00Z"
-        t2 = "2026-10-18T14:15:00Z"
-        
-        self.history = [
-            FederatedTrainingRound(
-                round_id=1,
-                started_at=t1,
-                completed_at=t1,
-                participating_doctors=["DOC_ELENA_CHEN"],
-                cases_aggregated=12,
-                mean_training_loss=0.084,
-                consensus_accuracy=94.2,
-                total_epsilon_spent=0.21
-            ),
-            FederatedTrainingRound(
-                round_id=2,
-                started_at=t2,
-                completed_at=t2,
-                participating_doctors=["DOC_ELENA_CHEN", "DOC_MARCUS_RAMIREZ"],
-                cases_aggregated=27,
-                mean_training_loss=0.061,
-                consensus_accuracy=96.5,
-                total_epsilon_spent=0.42
-            )
-        ]
-        
-        self.audit_log = [
-            PrivacyAuditEntry(
-                audit_id="DP_AUDIT_2026_001",
-                timestamp=t1,
-                doctor_id="DOC_ELENA_CHEN",
-                doctor_name="Dr. Elena Chen, MD, FACS",
-                cases_trained=12,
-                l2_grad_norm_before_clip=1.42,
-                l2_grad_norm_after_clip=1.00,
-                noise_sigma=1.45,
-                epsilon_spent=0.21,
-                delta=1e-5,
-                privacy_proof_hash=hashlib.sha256(b"SEED_AUDIT_001").hexdigest()[:16]
-            ),
-            PrivacyAuditEntry(
-                audit_id="DP_AUDIT_2026_002",
-                timestamp=t2,
-                doctor_id="DOC_MARCUS_RAMIREZ",
-                doctor_name="Dr. Marcus Ramirez, MD",
-                cases_trained=15,
-                l2_grad_norm_before_clip=1.18,
-                l2_grad_norm_after_clip=1.00,
-                noise_sigma=1.45,
-                epsilon_spent=0.21,
-                delta=1e-5,
-                privacy_proof_hash=hashlib.sha256(b"SEED_AUDIT_002").hexdigest()[:16]
-            )
-        ]
-        self.current_round = 3
+    def _evaluate_reference_accuracy(self) -> Optional[float]:
+        """Evaluates current consensus model on a fixed-seed synthetic reference set."""
+        if self.num_steps <= 0:
+            return None
+        rng = np.random.default_rng(2026)
+        n_half = 32
+        X_pos = np.column_stack([
+            rng.uniform(0.2, 0.5, n_half),
+            rng.uniform(0.7, 0.98, n_half),
+            rng.uniform(0.8, 1.0, n_half),
+            rng.uniform(0.05, 0.3, n_half),
+            rng.uniform(0.5, 0.8, n_half),
+            rng.choice([1.0, 0.7], n_half),
+            rng.uniform(0.6, 0.95, n_half),
+        ])
+        X_neg = np.column_stack([
+            rng.uniform(0.7, 1.0, n_half),
+            rng.uniform(0.05, 0.3, n_half),
+            rng.uniform(0.1, 0.4, n_half),
+            rng.uniform(0.7, 1.0, n_half),
+            rng.uniform(0.1, 0.35, n_half),
+            rng.choice([0.3, 0.7], n_half),
+            rng.uniform(0.1, 0.4, n_half),
+        ])
+        X_ref = np.vstack([X_pos, X_neg])
+        y_true = np.concatenate([np.ones(n_half, dtype=bool), np.zeros(n_half, dtype=bool)])
+        preds = np.array([self.global_model.predict_score(row) >= 50.0 for row in X_ref])
+        return round(float(np.mean(preds == y_true) * 100.0), 1)
 
     def get_overview(self) -> Dict[str, Any]:
         """Provides full telemetry dashboard for clinical learning interface."""
         with _STATE_LOCK:
             return {
                 "current_round": self.current_round,
+                "num_steps": self.num_steps,
                 "status": "READY_FOR_LOCAL_TRAINING",
+                "consensus_accuracy": self._evaluate_reference_accuracy(),
+                "evaluation_basis": "SYNTHETIC_REFERENCE_SET",
                 "weights": {
                     name: round(float(w), 4)
                     for name, w in zip(FEATURE_NAMES, self.global_model.weights)
@@ -461,17 +436,22 @@ class FederatedCoordinator:
         doctor_id: str,
         doctor_name: str,
         case_features: List[List[float]],
-        case_labels: List[float]
+        case_labels: List[float],
+        epochs: int = 1,
+        learning_rate: float = 0.05,
+        allow_synthetic_fallback: bool = True,
     ) -> Dict[str, Any]:
         """
-        Executes a local privacy-preserving training epoch on the doctor's cases.
+        Executes local privacy-preserving training epochs on the doctor's cases.
         Guarantees that raw patient data NEVER leaves the local machine.
         Only clipped, noise-injected gradients are calculated and aggregated.
         """
-        # If no cases provided, synthesize realistic feature matrices based on surgical cases
         if not case_features or len(case_features) == 0:
+            if not allow_synthetic_fallback:
+                raise ValueError(
+                    "No patient case features provided and allow_synthetic_fallback is False."
+                )
             N = 8
-            # Generate feature distributions typical of successful renal access
             rng = np.random.default_rng()
             X = np.column_stack([
                 rng.uniform(0.3, 0.7, N),   # tract length
@@ -483,41 +463,43 @@ class FederatedCoordinator:
                 rng.uniform(0.5, 0.9, N)    # infundibular angle
             ])
             y = np.ones(N) * 0.95
+            data_source = "SYNTHETIC"
+            recorded_cases_trained = 0
         else:
             X = np.array(case_features, dtype=np.float64)
             y = np.array(case_labels, dtype=np.float64)
+            data_source = "REAL"
+            recorded_cases_trained = len(X)
 
-        num_cases = len(X)
+        num_samples = len(X)
+        epochs = max(1, int(epochs))
 
-        # 1. Compute per-example raw gradients locally on doctor's machine
-        per_ex_grad_w, per_ex_grad_b, loss = self.global_model.compute_per_example_gradients(X, y)
-
-        # 2. Apply Differential Privacy (DP-SGD): Per-example Clip and Noise Injection
-        noisy_grad_w, noisy_grad_b, pre_norm, post_norm = self.dp_engine.privatize_gradients(
-            per_ex_grad_w, per_ex_grad_b, num_samples=num_cases
-        )
-
-        # 3. Compute privacy budget spent & update state under lock
         with _STATE_LOCK:
-            new_steps = self.num_steps + 1
+            new_steps = self.num_steps + epochs
             projected_total_eps = self.dp_engine.compute_privacy_spent(new_steps)
             if projected_total_eps > self.config.total_epsilon_cap:
                 raise PrivacyBudgetExhausted(
-                    f"Privacy budget exhausted: next step would reach epsilon={projected_total_eps:.4f} "
+                    f"Privacy budget exhausted: next step(s) would reach epsilon={projected_total_eps:.4f} "
                     f"(cap={self.config.total_epsilon_cap:.4f})."
                 )
+
+            last_loss = 0.0
+            last_pre_norm = 0.0
+            last_post_norm = 0.0
+            last_noisy_w = np.zeros_like(self.global_model.weights)
+            for _ in range(epochs):
+                per_ex_grad_w, per_ex_grad_b, last_loss = self.global_model.compute_per_example_gradients(X, y)
+                last_noisy_w, noisy_grad_b, last_pre_norm, last_post_norm = self.dp_engine.privatize_gradients(
+                    per_ex_grad_w, per_ex_grad_b, num_samples=num_samples
+                )
+                self.global_model.weights -= learning_rate * last_noisy_w
+                self.global_model.bias -= learning_rate * noisy_grad_b
 
             eps_increment = max(0.0, projected_total_eps - self.cumulative_epsilon_spent)
             self.num_steps = new_steps
             self.cumulative_epsilon_spent = projected_total_eps
 
-            # 4. Federated Aggregation: Update consensus weights with learning rate eta=0.05
-            learning_rate = 0.05
-            self.global_model.weights -= learning_rate * noisy_grad_w
-            self.global_model.bias -= learning_rate * noisy_grad_b
-
-            # 5. Create cryptographic proof hash (SHA256 of privatized weights without PHI)
-            proof_payload = f"{doctor_id}:{self.current_round}:{eps_increment}:{noisy_grad_w.tolist()}".encode()
+            proof_payload = f"{doctor_id}:{self.current_round}:{eps_increment}:{last_noisy_w.tolist()}".encode()
             proof_hash = hashlib.sha256(proof_payload).hexdigest()[:16]
 
             audit_entry = PrivacyAuditEntry(
@@ -525,26 +507,28 @@ class FederatedCoordinator:
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 doctor_id=doctor_id,
                 doctor_name=doctor_name,
-                cases_trained=num_cases,
-                l2_grad_norm_before_clip=round(pre_norm, 4),
-                l2_grad_norm_after_clip=round(post_norm, 4),
+                cases_trained=recorded_cases_trained,
+                l2_grad_norm_before_clip=round(last_pre_norm, 4),
+                l2_grad_norm_after_clip=round(last_post_norm, 4),
                 noise_sigma=round(self.config.noise_multiplier * self.config.clip_norm, 4),
                 epsilon_spent=round(eps_increment, 3),
                 delta=self.config.target_delta,
                 status="COMMITTED_DP_COMPLIANT",
-                privacy_proof_hash=proof_hash
+                privacy_proof_hash=proof_hash,
+                data_source=data_source,
             )
             self.audit_log.append(audit_entry)
 
-            # Update round history
+            measured_acc = self._evaluate_reference_accuracy()
             round_entry = FederatedTrainingRound(
                 round_id=self.current_round,
                 started_at=datetime.now(timezone.utc).isoformat(),
                 completed_at=datetime.now(timezone.utc).isoformat(),
                 participating_doctors=[doctor_id],
-                cases_aggregated=num_cases,
-                mean_training_loss=round(loss, 4),
-                consensus_accuracy=round(min(99.4, 94.0 + (self.current_round * 0.8)), 1),
+                cases_aggregated=recorded_cases_trained,
+                mean_training_loss=round(last_loss, 4),
+                consensus_accuracy=measured_acc,
+                evaluation_basis="SYNTHETIC_REFERENCE_SET",
                 total_epsilon_spent=round(self.cumulative_epsilon_spent, 3)
             )
             self.history.append(round_entry)
@@ -554,19 +538,22 @@ class FederatedCoordinator:
 
             logger.info(
                 f"Completed local DP training step for {doctor_name}. "
-                f"Cases={num_cases}, PreNorm={pre_norm:.3f}, PostNorm={post_norm:.3f}, "
-                f"EpsSpent={eps_increment:.3f}, TotalEps={self.cumulative_epsilon_spent:.3f}"
+                f"Source={data_source}, Cases={recorded_cases_trained}, PreNorm={last_pre_norm:.3f}, "
+                f"PostNorm={last_post_norm:.3f}, EpsSpent={eps_increment:.3f}, TotalEps={self.cumulative_epsilon_spent:.3f}"
             )
 
             return {
                 "status": "success",
                 "message": "Local training completed with mathematical Differential Privacy. Consensus model updated safely.",
                 "doctor_id": doctor_id,
-                "cases_trained": num_cases,
-                "loss": round(loss, 4),
+                "cases_trained": recorded_cases_trained,
+                "data_source": data_source,
+                "loss": round(last_loss, 4),
                 "new_round": self.current_round,
                 "epsilon_consumed": round(eps_increment, 3),
                 "total_epsilon_spent": round(self.cumulative_epsilon_spent, 3),
+                "consensus_accuracy": measured_acc,
+                "evaluation_basis": "SYNTHETIC_REFERENCE_SET",
                 "privacy_proof_hash": proof_hash,
                 "audit_id": audit_entry.audit_id,
                 "updated_model_weights": {
