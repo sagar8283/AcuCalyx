@@ -299,7 +299,7 @@
         await loadCasesList();
         selectCase(data.case_id);
       } catch (err) {
-        alert('Demo creation failed: ' + err.message);
+        window.showToast('Demo creation failed: ' + err.message, 'error', 4500);
       } finally {
         btn.textContent = '+ Synthetic Demo';
       }
@@ -418,8 +418,6 @@
       } catch (err) {
         if (typeof window.showToast === 'function') {
           window.showToast('Planning error: ' + err.message, 'error', 4500);
-        } else {
-          alert('Planning error: ' + err.message);
         }
       } finally {
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Run Planning Pipeline</span>';
@@ -567,6 +565,8 @@
 
       if (!nephronViewer) {
         nephronViewer = initNephron3DViewer(container, currentCaseId || 'demo-case-001');
+      } else if (nephronViewer.start) {
+        nephronViewer.start();
       }
 
       // Responsive redraw on initial layout paint
@@ -581,6 +581,9 @@
     function closeNephronMagnifier() {
       const modal = document.getElementById('modal-nephron-magnifier');
       if (modal) modal.style.display = 'none';
+      if (nephronViewer && nephronViewer.stop) {
+        nephronViewer.stop();
+      }
     }
 
     window.openNephronMagnifier = openNephronMagnifier;
@@ -792,15 +795,42 @@
         mountNephronModel(createProceduralNephron());
       }
 
+      let nephronRafId = null;
+      let isNephronAnimating = false;
+      const modalEl = document.getElementById('modal-nephron-magnifier');
+
       function animate() {
-        requestAnimationFrame(animate);
+        if (!isNephronAnimating || (modalEl && modalEl.style.display === 'none')) {
+          isNephronAnimating = false;
+          nephronRafId = null;
+          return;
+        }
+        nephronRafId = requestAnimationFrame(animate);
         pivot.rotation.y += 0.006;
         controls.update();
         renderer.render(scene, camera);
       }
-      animate();
+
+      function startNephronLoop() {
+        if (!isNephronAnimating) {
+          isNephronAnimating = true;
+          animate();
+        }
+      }
+
+      function stopNephronLoop() {
+        isNephronAnimating = false;
+        if (nephronRafId !== null) {
+          cancelAnimationFrame(nephronRafId);
+          nephronRafId = null;
+        }
+      }
+
+      startNephronLoop();
 
       return {
+        start: startNephronLoop,
+        stop: stopNephronLoop,
         resize: () => {
           const w = container.clientWidth || 500;
           const h = container.clientHeight || 440;
@@ -930,7 +960,7 @@
 
     async function approveTrajectory() {
       if (!currentCaseId || !selectedCandidateId) {
-        alert('Please select a trajectory first.');
+        window.showToast('Please select a trajectory first.', 'warning');
         return;
       }
       try {
@@ -943,21 +973,29 @@
             clinical_rationale: 'Approved optimal lower pole access.'
           })
         });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
         const data = await res.json();
         updateStateBadge(data.state, false);
-        alert(`Access Trajectory ${selectedCandidateId} approved and auditable signature logged.`);
+        window.showToast(`Access Trajectory ${selectedCandidateId} approved and auditable signature logged.`, 'success', 4000);
       } catch (err) {
-        alert('Approval failed: ' + err.message);
+        window.showToast('Approval failed: ' + err.message, 'error', 4500);
       }
     }
 
     async function openFluoroscopy() {
       if (!currentCaseId || !selectedCandidateId) {
-        alert('Please select a trajectory candidate first.');
+        window.showToast('Please select a trajectory candidate first.', 'warning');
         return;
       }
       try {
         const res = await fetch(`/api/cases/${currentCaseId}/fluoroscopy/${selectedCandidateId}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
         const data = await res.json();
         const views = data.views;
 
@@ -975,7 +1013,7 @@
 
         document.getElementById('modal-fluoroscopy').style.display = 'flex';
       } catch (err) {
-        alert('Could not fetch fluoroscopy data: ' + err.message);
+        window.showToast('Could not fetch fluoroscopy data: ' + err.message, 'error', 4500);
       }
     }
 
@@ -983,7 +1021,7 @@
       const type = document.getElementById('override-type').value;
       const reason = document.getElementById('override-reason').value;
       if (!reason.trim()) {
-        alert('Clinical rationale is required for CDS audit.');
+        window.showToast('Clinical rationale is required for CDS audit.', 'warning');
         return;
       }
       try {
@@ -996,18 +1034,22 @@
             clinician_id: 'Surgeon_Attending_01'
           })
         });
-        const data = await res.json();
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
+        await res.json();
         document.getElementById('modal-override').style.display = 'none';
         updateStateBadge('STALE', true);
-        alert('Override recorded. Current plan flagged as STALE per AcuCalyx governance.');
+        window.showToast('Override recorded. Current plan flagged as STALE per AcuCalyx governance.', 'warning', 4500);
       } catch (err) {
-        alert('Override submission failed: ' + err.message);
+        window.showToast('Override submission failed: ' + err.message, 'error', 4500);
       }
     }
 
     function downloadPDF() {
       if (!currentCaseId) {
-        alert('Please select or plan a case first.');
+        window.showToast('Please select or plan a case first.', 'warning');
         return;
       }
       openPdfModal();
@@ -1077,7 +1119,7 @@
 
     function openKeyframeLightbox() {
       if (!currentCaseId) {
-        alert('Please load an active planning case first.');
+        window.showToast('Please load an active planning case first.', 'warning');
         return;
       }
       const t = Date.now();
@@ -1091,7 +1133,7 @@
 
     function openPdfModal() {
       if (!currentCaseId) {
-        alert('Please load or plan a case first.');
+        window.showToast('Please load or plan a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-pdf-report');
@@ -1121,7 +1163,7 @@
         await selectCase(data.case_id);
         updateKeyframePreview();
       } catch (err) {
-        alert('Scenario Loading Error: ' + err.message);
+        window.showToast('Scenario Loading Error: ' + err.message, 'error', 4500);
       } finally {
         document.getElementById('scenario-select').value = '';
       }
@@ -1131,10 +1173,17 @@
       if (!currentCaseId) return;
       try {
         const res = await fetch(`/api/cases/${currentCaseId}/provenance`);
+        if (!res.ok) throw new Error('Provenance record not found.');
         const data = await res.json();
-        alert(`AcuCalyx Cryptographic Provenance Manifest:\n\nCase ID: ${data.case_id}\nSoftware Version: ${data.software_version}\nInput SHA-256: ${data.input_data_sha256}\nConfig SHA-256: ${data.configuration_sha256}\nTimestamp: ${data.analysis_timestamp}`);
+        const shaShort = (data.input_data_sha256 || '').slice(0, 12);
+        const cfgShort = (data.configuration_sha256 || '').slice(0, 12);
+        window.showToast(
+          `Provenance (${data.case_id} v${data.software_version}): Input ${shaShort}... | Config ${cfgShort}...`,
+          'info',
+          6000
+        );
       } catch (err) {
-        alert('Provenance record not found. Run planning first.');
+        window.showToast('Provenance record not found. Run planning first.', 'warning', 4000);
       }
     }
 
@@ -1395,7 +1444,7 @@
     // Interlock U1: Pre-Puncture Laterality Verification
     function openLateralityModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       document.getElementById('lat-case-id-display').innerText = currentCaseId;
@@ -1408,7 +1457,7 @@
       if (!currentCaseId) return;
       const isTwoStep = document.getElementById('check-twostep-confirm').checked;
       if (!isTwoStep) {
-        alert('Interlock U1 Violation: Explicit Two-Step confirmation signature required.');
+        window.showToast('Interlock U1 Violation: Explicit Two-Step confirmation signature required.', 'error', 4500);
         return;
       }
 
@@ -1434,7 +1483,7 @@
 
         if (!res.ok) {
           const errData = await res.json();
-          alert(`Interlock U1 Rejection:\n\n${errData.detail || 'Laterality verification failed.'}`);
+          window.showToast(`Interlock U1 Rejection: ${errData.detail || 'Laterality verification failed.'}`, 'error', 5000);
           return;
         }
 
@@ -1447,8 +1496,6 @@
         document.getElementById('modal-laterality').style.display = 'none';
         if (typeof window.showToast === 'function') {
           window.showToast(`Interlock U1 Passed: Laterality verified for ${data.confirmed_side} KIDNEY.`, 'success', 3500);
-        } else {
-          // toast already displayed above
         }
         // Auto-transition to Interlock U2 Operative Pose Gate if not yet confirmed
         if (!currentCaseMeta?.surgical_position_confirmation?.is_confirmed) {
@@ -1459,7 +1506,7 @@
           }
         }
       } catch (err) {
-        alert('Laterality check network error: ' + err.message);
+        window.showToast('Laterality check network error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1468,7 +1515,7 @@
     // =========================================================================
     function openPositionConfirmModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       document.getElementById('pos-case-id-display').innerText = currentCaseId;
@@ -1499,7 +1546,7 @@
       if (!currentCaseId) return;
       const isClinicianSigned = document.getElementById('check-pos-twostep').checked;
       if (!isClinicianSigned) {
-        alert('Interlock U2 Violation: Clinician authorization signature checkbox is required.');
+        window.showToast('Interlock U2 Violation: Clinician authorization signature checkbox is required.', 'error', 4500);
         return;
       }
 
@@ -1519,7 +1566,7 @@
 
         if (!res.ok) {
           const errData = await res.json();
-          alert(`Interlock U2 Rejection:\n\n${errData.detail || 'Position confirmation failed.'}`);
+          window.showToast(`Interlock U2 Rejection: ${errData.detail || 'Position confirmation failed.'}`, 'error', 5000);
           return;
         }
 
@@ -1541,7 +1588,7 @@
         document.getElementById('modal-position-confirm').style.display = 'none';
         window.showToast(`Interlock U2 Passed: Position verified as ${selectedPose}`, 'success');
       } catch (err) {
-        alert('Position verification network error: ' + err.message);
+        window.showToast('Position verification network error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1552,7 +1599,7 @@
 
     function openEndoscopyModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       const candId = selectedCandidateId || (currentCandidates[0] ? (currentCandidates[0].candidate_id || currentCandidates[0].id) : 'cand-001');
@@ -1783,13 +1830,13 @@
     // Interlock U4: C-Arm Technologist Communication Card & Verbal Readback
     async function openVerbalProtocolCard() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       try {
         const res = await fetch(`/api/usability/cases/${currentCaseId}/verbal-card?carm_model=philips_zenition_70`);
         if (!res.ok) {
-          alert('Could not generate verbal communication card.');
+          window.showToast('Could not generate verbal communication card.', 'error', 4000);
           return;
         }
         const card = await res.json();
@@ -1811,7 +1858,7 @@
 
         document.getElementById('modal-verbal-protocol').style.display = 'flex';
       } catch (err) {
-        alert('Error loading verbal protocol card: ' + err.message);
+        window.showToast('Error loading verbal protocol card: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1884,7 +1931,7 @@
 
     async function openComparisonMatrix() {
       if (!currentCaseId) {
-        alert('Please load or select a case first.');
+        window.showToast('Please load or select a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-comparison-matrix');
@@ -2020,7 +2067,7 @@
 
     async function openSummaryCard() {
       if (!currentCaseId) {
-        alert('Please load or select a case first.');
+        window.showToast('Please load or select a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-summary-card');
@@ -2283,13 +2330,13 @@
           body: JSON.stringify({ session_id: name, investigator_id: 'Lead_Investigator' })
         });
         if (res.ok) {
-          alert(`Created Usability Session: ${name}`);
+          window.showToast(`Created Usability Session: ${name}`, 'success');
           await loadStudySessionsList();
           document.getElementById('study-session-select').value = name;
           onSessionSelectChange(name);
         }
       } catch (err) {
-        alert('Error creating session: ' + err.message);
+        window.showToast('Error creating session: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2341,7 +2388,7 @@
       const condition = document.getElementById('study-condition-select')?.value || 'ACUCALYX_WORKBENCH';
 
       if (!sessionId || !participantId) {
-        alert('Please specify Session ID and Participant ID.');
+        window.showToast('Please specify Session ID and Participant ID.', 'warning');
         return;
       }
 
@@ -2415,7 +2462,7 @@
         document.getElementById('study-trials-count').textContent = data.trials_in_session;
         resetStudyTimer();
       } catch (err) {
-        alert('Error submitting trial: ' + err.message);
+        window.showToast('Error submitting trial: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2424,8 +2471,8 @@
       try {
         const res = await fetch(`/api/usability/sessions/${sessionId}/report`);
         if (!res.ok) {
-          const err = await res.json();
-          alert(`No trials found for session '${sessionId}' yet. Please record at least one trial first.`);
+          await res.json().catch(() => ({}));
+          window.showToast(`No trials found for session '${sessionId}' yet. Please record at least one trial first.`, 'warning', 4500);
           return;
         }
         const rep = await res.json();
@@ -2433,7 +2480,7 @@
         renderUsabilityReport(rep);
         document.getElementById('modal-usability-report').style.display = 'flex';
       } catch (err) {
-        alert('Error loading report: ' + err.message);
+        window.showToast('Error loading report: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2741,7 +2788,7 @@
         window.showToast(`M15-V Benchmark Completed: ${rep.executive_decision}`, 'success');
         await loadCtuCohort();
       } catch (err) {
-        alert('Benchmark execution error: ' + err.message);
+        window.showToast('Benchmark execution error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2792,7 +2839,7 @@
       const scanner = document.getElementById('ingest-scanner')?.value.trim();
 
       if (!caseId || !seriesUid) {
-        alert('Please specify Case ID and Series UID.');
+        window.showToast('Please specify Case ID and Series UID.', 'warning');
         return;
       }
 
@@ -2816,7 +2863,7 @@
         await loadCtuCohort();
         toggleIngestDrawer();
       } catch (err) {
-        alert('Ingest error: ' + err.message);
+        window.showToast('Ingest error: ' + err.message, 'error', 4500);
       }
     }
 

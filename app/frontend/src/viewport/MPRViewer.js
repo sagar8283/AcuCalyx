@@ -3,6 +3,8 @@
  * Synchronized Axial, Coronal, and Sagittal slice viewer
  */
 
+import { authService } from '../services/auth.js';
+
 class AcuCalyxMPRViewer {
   constructor(imgElementId, sliderElementId, labelElementId) {
     this.imgElement = document.getElementById(imgElementId);
@@ -20,6 +22,8 @@ class AcuCalyxMPRViewer {
     this.windowWidth = 400.0;
     this.windowLevel = 40.0;
     this.activeCandidate = null;
+    this.activeController = null;
+    this._currentObjectUrl = null;
 
     this.init();
   }
@@ -130,7 +134,14 @@ class AcuCalyxMPRViewer {
   async syncToLPS(x, y, z) {
     if (!this.currentCaseId) return;
     try {
-      const res = await fetch(`/api/cases/${this.currentCaseId}/mpr/lps_to_slice?x=${x}&y=${y}&z=${z}`);
+      const headers = {};
+      const token = authService.getToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(
+        `/api/cases/${this.currentCaseId}/mpr/lps_to_slice?x=${x}&y=${y}&z=${z}`,
+        { headers }
+      );
       if (!res.ok) return;
       const data = await res.json();
       const orientKey = this.currentOrientation.toLowerCase();
@@ -148,26 +159,47 @@ class AcuCalyxMPRViewer {
     }
   }
 
-  refreshSlice() {
+  async refreshSlice() {
     if (!this.currentCaseId) return;
 
     if (this.activeController) {
       this.activeController.abort();
     }
-    this.activeController = new AbortController();
+    const controller = new AbortController();
+    this.activeController = controller;
 
     let url = `/api/cases/${this.currentCaseId}/mpr/slice?orientation=${this.currentOrientation}&slice_index=${this.currentSliceIndex}&window_width=${this.windowWidth}&window_level=${this.windowLevel}&t=${Date.now()}`;
     if (this.crosshairPixel) {
       url += `&crosshair_px=${this.crosshairPixel.px}&crosshair_py=${this.crosshairPixel.py}`;
     }
 
-    if (this.imgElement) {
-      this.imgElement.src = url;
-    }
-
     if (this.labelElement) {
       const maxVal = this.sliderElement ? this.sliderElement.max : 0;
       this.labelElement.textContent = `${this.currentOrientation} Slice ${this.currentSliceIndex} / ${maxVal} (W:${Math.round(this.windowWidth)} L:${Math.round(this.windowLevel)})`;
+    }
+
+    try {
+      const headers = {};
+      const token = authService.getToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (!res.ok || controller.signal.aborted) return;
+
+      const blob = await res.blob();
+      if (controller.signal.aborted) return;
+
+      const objectUrl = URL.createObjectURL(blob);
+      if (this._currentObjectUrl) {
+        URL.revokeObjectURL(this._currentObjectUrl);
+      }
+      this._currentObjectUrl = objectUrl;
+      if (this.imgElement) {
+        this.imgElement.src = objectUrl;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      console.warn('MPR slice load error:', err);
     }
   }
 }

@@ -582,8 +582,8 @@
       if (window.viewer3d && typeof window.viewer3d.onWindowResize === 'function') {
         window.viewer3d.onWindowResize();
       }
-      if (window.__acucalyxApp?.viewport3D && typeof window.__acucalyxApp.viewport3D.onWindowResize === 'function') {
-        window.__acucalyxApp.viewport3D.onWindowResize();
+      if (window.__acucalyxApp?.viewer3d && typeof window.__acucalyxApp.viewer3d.onWindowResize === 'function') {
+        window.__acucalyxApp.viewer3d.onWindowResize();
       }
     }
   }

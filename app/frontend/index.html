@@ -201,7 +201,7 @@
             <option value="SCENARIO_03_STAGHORN_INFUNDIBULUM">S3: Staghorn</option>
             <option value="SCENARIO_04_SUPRACOSTAL_HIGH_KIDNEY">S4: Supracostal</option>
           </select>
-          <input type="file" id="file-upload" style="display: none;" accept=".zip,.nii,.nii.gz">
+          <input type="file" id="file-upload" style="display: none;" accept=".zip,.nii,.nii.gz,.dcm">
           <button id="btn-upload" class="btn btn-sm" onclick="document.getElementById('file-upload').click()" title="Upload Clinical CT / DICOM Series">
             Upload
           </button>
@@ -598,7 +598,7 @@
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 22h20"/><path d="M2 22l14-14"/><path d="M2 8v14"/></svg>
                 <span>Lateral Profile (Avascular Plane)</span>
               </button>
-              <button class="dropdown-item" onclick="selectCameraPreset('bullseye', 'Bull's-eye')">
+              <button class="dropdown-item" onclick="selectCameraPreset('bullseye', 'Bull\'s-eye')">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
                 <span>Bull's-eye (Puncture Trocar Axis)</span>
               </button>
@@ -2028,6 +2028,7 @@
         <button class="btn btn-primary" onclick="document.getElementById('modal-verbal-protocol').style.display='none'">Close Protocol Card</button>
       </div>
     </div>
+  </div>
   <!-- Preoperative Planning PDF Report Modal (Horizon 1) -->
   <div id="modal-pdf-report" class="modal-overlay" style="display: none; z-index: 1070;">
     <div class="modal-content" style="width: 950px; max-width: 96vw; height: 90vh; display: flex; flex-direction: column; padding: 16px;">
