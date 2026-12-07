@@ -18,6 +18,7 @@ Coordinates all modules from clinical CT ingestion through to:
 
 from dataclasses import dataclass, asdict, field
 from enum import Enum
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -71,6 +72,12 @@ from acucalyx.fluoroscopy.projection_simulator import (
 from acucalyx.reports.planning_report import generate_preoperative_planning_pdf
 
 logger = logging.getLogger("acucalyx.pipeline")
+
+
+def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
+    """Derives an independent deterministic 64-bit RNG seed per (candidate, hazard)."""
+    digest = hashlib.sha256(f"{base_seed}:{candidate_id}:{hazard_name}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
 
 
 @dataclass
@@ -779,6 +786,7 @@ def run_planning_pipeline(
     logger.info("Running Monte Carlo stochastic perturbation tests...")
     monte_carlo_assessments: Dict[str, List[MonteCarloRiskAssessment]] = {}
     mc_iterations = cfg.get("monte_carlo_samples", 200)
+    base_seed = int(cfg.get("random_seed", 42))
 
     for cand in top_candidates:
         cand_assessments: List[MonteCarloRiskAssessment] = []
@@ -789,7 +797,7 @@ def run_planning_pipeline(
                 distance_field=df_colon,
                 hazard_name="colon",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "colon"),
             )
             cand_assessments.append(mc_col)
         if df_pleura is not None:
@@ -798,7 +806,7 @@ def run_planning_pipeline(
                 distance_field=df_pleura,
                 hazard_name="pleural_recess",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "pleural_recess"),
             )
             cand_assessments.append(mc_pl)
         monte_carlo_assessments[cand.candidate_id] = cand_assessments
