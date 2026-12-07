@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 from pydantic import BaseModel, Field
 
@@ -136,6 +136,34 @@ class TrajectoryScoringModel:
 
         return grad_w, grad_b, loss
 
+    def compute_per_example_gradients(
+        self, X: np.ndarray, y_target: np.ndarray
+    ) -> Tuple[np.ndarray, np.ndarray, float]:
+        """
+        Calculates MSE loss and per-example analytic gradients for DP-SGD.
+        Returns:
+            per_example_grad_w: shape (N, NUM_FEATURES)
+            per_example_grad_b: shape (N,)
+            loss: float
+        """
+        N = X.shape[0]
+        if N == 0:
+            return (
+                np.zeros((0, len(self.weights)), dtype=np.float64),
+                np.zeros((0,), dtype=np.float64),
+                0.0,
+            )
+
+        z = np.dot(X, self.weights) + self.bias
+        predictions = 1.0 / (1.0 + np.exp(-np.clip(z, -15.0, 15.0)))
+        errors = predictions - y_target
+        loss = float(np.mean(errors ** 2))
+
+        d_z_per_ex = 2.0 * errors * predictions * (1.0 - predictions)
+        per_example_grad_w = d_z_per_ex[:, None] * X
+        per_example_grad_b = d_z_per_ex
+        return per_example_grad_w, per_example_grad_b, loss
+
 
 class DifferentialPrivacyEngine:
     """Implements Abadi et al. DP-SGD (Differential Privacy Stochastic Gradient Descent)."""
@@ -146,35 +174,61 @@ class DifferentialPrivacyEngine:
     def privatize_gradients(
         self,
         grad_w: np.ndarray,
-        grad_b: float,
-        num_samples: int
+        grad_b: Union[float, np.ndarray],
+        num_samples: int,
+        rng: Optional[np.random.Generator] = None,
     ) -> Tuple[np.ndarray, float, float, float]:
         """
-        1. Clips L2 sensitivity to C = clip_norm
-        2. Adds calibrated spherical Gaussian noise N(0, sigma^2 I)
+        1. Clips per-example (or aggregate 1D) L2 sensitivity to C = clip_norm.
+        2. Sums clipped gradients, adds N(0, (sigma * C)^2 I) noise once, then divides by N.
         Returns:
             noisy_grad_w, noisy_grad_b, pre_clip_norm, post_clip_norm
         """
-        # Form combined vector
-        flat_grad = np.append(grad_w, grad_b)
+        generator = rng if rng is not None else np.random.default_rng()
+        sigma = self.config.noise_multiplier * self.config.clip_norm
+        grad_w_arr = np.asarray(grad_w, dtype=np.float64)
+
+        if grad_w_arr.ndim == 2:
+            grad_b_arr = np.asarray(grad_b, dtype=np.float64)
+            n_ex = grad_w_arr.shape[0]
+            if n_ex == 0:
+                return np.zeros(grad_w_arr.shape[1], dtype=np.float64), 0.0, 0.0, 0.0
+
+            combined = np.column_stack([grad_w_arr, grad_b_arr])
+            norms = np.linalg.norm(combined, axis=1)
+            pre_clip_norm = float(np.max(norms))
+
+            clip_factors = np.minimum(1.0, self.config.clip_norm / np.maximum(1e-8, norms))
+            clipped_combined = combined * clip_factors[:, None]
+            post_clip_norm = float(np.max(np.linalg.norm(clipped_combined, axis=1)))
+
+            summed_w = np.sum(clipped_combined[:, :-1], axis=0)
+            summed_b = float(np.sum(clipped_combined[:, -1]))
+
+            noise_w = generator.normal(0.0, sigma, size=summed_w.shape)
+            noise_b = float(generator.normal(0.0, sigma))
+
+            denom = max(1, n_ex)
+            noisy_grad_w = (summed_w + noise_w) / denom
+            noisy_grad_b = float((summed_b + noise_b) / denom)
+            return noisy_grad_w, noisy_grad_b, pre_clip_norm, post_clip_norm
+
+        # 1D aggregate fallback for backward compatibility
+        grad_b_scalar = float(grad_b)
+        flat_grad = np.append(grad_w_arr, grad_b_scalar)
         pre_clip_norm = float(np.linalg.norm(flat_grad))
 
-        # Step 1: L2 Norm Clipping
         clip_factor = min(1.0, self.config.clip_norm / max(1e-8, pre_clip_norm))
-        clipped_w = grad_w * clip_factor
-        clipped_b = grad_b * clip_factor
+        clipped_w = grad_w_arr * clip_factor
+        clipped_b = grad_b_scalar * clip_factor
         post_clip_norm = float(np.linalg.norm(np.append(clipped_w, clipped_b)))
 
-        # Step 2: Calibrated Gaussian Noise Addition
-        sigma = self.config.noise_multiplier * self.config.clip_norm
-        rng = np.random.default_rng()
-        noise_w = rng.normal(0.0, sigma, size=grad_w.shape)
-        noise_b = float(rng.normal(0.0, sigma))
+        noise_w = generator.normal(0.0, sigma, size=grad_w_arr.shape)
+        noise_b = float(generator.normal(0.0, sigma))
 
-        # Scaled by sample batch size
         scale = 1.0 / max(1, num_samples)
         noisy_grad_w = clipped_w + noise_w * scale
-        noisy_grad_b = clipped_b + noise_b * scale
+        noisy_grad_b = float(clipped_b + noise_b * scale)
 
         return noisy_grad_w, noisy_grad_b, pre_clip_norm, post_clip_norm
 
@@ -399,12 +453,12 @@ class FederatedCoordinator:
 
         num_cases = len(X)
 
-        # 1. Compute raw gradients locally on doctor's machine
-        grad_w, grad_b, loss = self.global_model.compute_gradients(X, y)
+        # 1. Compute per-example raw gradients locally on doctor's machine
+        per_ex_grad_w, per_ex_grad_b, loss = self.global_model.compute_per_example_gradients(X, y)
 
-        # 2. Apply Differential Privacy (DP-SGD): Clip and Noise Injection
+        # 2. Apply Differential Privacy (DP-SGD): Per-example Clip and Noise Injection
         noisy_grad_w, noisy_grad_b, pre_norm, post_norm = self.dp_engine.privatize_gradients(
-            grad_w, grad_b, num_samples=num_cases
+            per_ex_grad_w, per_ex_grad_b, num_samples=num_cases
         )
 
         # 3. Compute privacy budget spent & update state under lock
