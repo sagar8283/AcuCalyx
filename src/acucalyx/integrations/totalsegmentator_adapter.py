@@ -86,6 +86,37 @@ class TotalSegmentatorOutput:
     hazard_masks: Dict[str, np.ndarray]  # hazard_name -> binary mask [Z, Y, X]
     kidney_mask: np.ndarray              # binary mask of target kidney
     execution_log: str
+    # Axis layout of every array above relative to the source volume's voxel order [i, j, k]:
+    #   "ZYX"   -> arrays are the source order reversed, i.e. np.transpose(src, (2, 1, 0))
+    #   "INPUT" -> arrays share the exact layout of the in-memory array that was segmented
+    # Consumers that work in AcuCalyx voxel order [row, col, slice] must call
+    # `align_to_voxel_order` (or transpose when "ZYX") before using the masks.
+    array_axis_order: str = "ZYX"
+
+    def align_to_voxel_order(self, volume_shape: Tuple[int, int, int]) -> "TotalSegmentatorOutput":
+        """
+        Returns a copy whose arrays are in AcuCalyx voxel order [row, col, slice] matching
+        `volume_shape`. Fails closed (ValueError) if the shapes cannot be reconciled, so a
+        mask can never be silently applied to a differently-shaped CT volume.
+        """
+        import dataclasses
+
+        def _fix(arr: np.ndarray) -> np.ndarray:
+            out = np.transpose(arr, (2, 1, 0)) if self.array_axis_order == "ZYX" else arr
+            if tuple(out.shape) != tuple(volume_shape):
+                raise ValueError(
+                    f"TotalSegmentator mask shape {tuple(arr.shape)} (axis order {self.array_axis_order}) "
+                    f"cannot be aligned to CT volume shape {tuple(volume_shape)}."
+                )
+            return np.ascontiguousarray(out)
+
+        return dataclasses.replace(
+            self,
+            multilabel_volume=_fix(self.multilabel_volume),
+            hazard_masks={k: _fix(v) for k, v in self.hazard_masks.items()},
+            kidney_mask=_fix(self.kidney_mask),
+            array_axis_order="VOXEL",
+        )
 
 
 class TotalSegmentatorAdapter:
@@ -163,14 +194,19 @@ class TotalSegmentatorAdapter:
             import nibabel as nib
             img = nib.load(str(nifti_or_array))
             vol_arr = np.asanyarray(img.dataobj)
+            axis_order = "INPUT"
             if vol_arr.ndim == 3:
                 vol_arr = np.transpose(vol_arr, (2, 1, 0))  # Convert to [Z, Y, X]
+                axis_order = "ZYX"
         else:
             vol_arr = np.asarray(nifti_or_array)
             input_hash = hashlib.sha256(vol_arr.tobytes()[:100000]).hexdigest()
+            axis_order = "INPUT"  # in-memory arrays are segmented in their own layout
 
         # Synthetic Fallback Execution
-        return self._generate_synthetic_totalseg_output(vol_arr, input_hash, spacing_mm, target_kidney)
+        return self._generate_synthetic_totalseg_output(
+            vol_arr, input_hash, spacing_mm, target_kidney, array_axis_order=axis_order
+        )
 
     def _run_native_segmentation(
         self,
@@ -235,10 +271,11 @@ class TotalSegmentatorAdapter:
         input_hash: str,
         spacing_mm: Tuple[float, float, float],
         target_kidney: str,
+        array_axis_order: str = "ZYX",
     ) -> TotalSegmentatorOutput:
         """
         Synthesizes anatomically realistic multi-label TotalSegmentator masks
-        matched to the input volume dimensions [Z, Y, X].
+        matched to the input volume dimensions (layout given by `array_axis_order`).
         """
         shape = vol_arr.shape
         ml_vol = np.zeros(shape, dtype=np.uint8)
@@ -318,4 +355,5 @@ class TotalSegmentatorAdapter:
             hazard_masks=hazard_masks,
             kidney_mask=kidney_mask,
             execution_log=log,
+            array_axis_order=array_axis_order,
         )

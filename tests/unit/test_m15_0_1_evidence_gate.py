@@ -212,8 +212,9 @@ class TestM1501EvidenceGateAcceptance:
         assert any("Slice thickness" in r for r in res_thick.quality_gate.rejection_reasons)
 
         # 2. Too few slices (< 10 slices)
-        few_data = np.zeros((5, 20, 20), dtype=np.int16)
-        few_data[1:4, 5:15, 5:15] = 200  # Non-empty
+        # Volume axes are [row, col, slice]: only 5 slices along axis 2
+        few_data = np.zeros((20, 20, 5), dtype=np.int16)
+        few_data[5:15, 5:15, 1:4] = 200  # Non-empty
         few_affine = np.diag([1.0, 1.0, 1.0, 1.0])
         few_nii = nib.Nifti1Image(few_data, few_affine)
         few_path = tmp_path / "few_slices.nii.gz"

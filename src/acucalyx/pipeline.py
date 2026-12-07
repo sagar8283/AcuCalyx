@@ -37,7 +37,7 @@ from acucalyx.geometry.mesh_engine import (
 )
 from acucalyx.ingestion.quality_gate import QualityGateResult
 from acucalyx.ingestion.dicom import load_dicom_series, DICOMVolumeResult
-from acucalyx.ingestion.nifti import load_research_nifti, NIfTIVolumeResult
+from acucalyx.ingestion.nifti import load_research_nifti, evaluate_nifti_quality_gate, NIfTIVolumeResult
 from acucalyx.stones.candidate_detection import detect_stone_candidates, RawStoneCandidate
 from acucalyx.stones.volumetry import compute_stone_morphometry, StoneMorphometry
 from acucalyx.stones.attenuation import compute_stone_attenuation, StoneAttenuationProfile
@@ -173,7 +173,11 @@ def segment_heuristic_anatomy(
     masks = AnatomicalCorridorMasks(spatial_orientation=spatial_orientation)
     rows, cols, slices = volume_hu.shape
     dx, dy, dz = spatial_orientation.spacing
-    origin = spatial_orientation.origin
+    # Physical (LPS) Z of the volume centre, honouring the series origin and orientation
+    # (the old `slices * dz / 2` silently assumed origin z == 0 and an axis-aligned grid).
+    mid_z_phys = float(spatial_orientation.voxel_to_physical(
+        [(rows - 1) / 2.0, (cols - 1) / 2.0, (slices - 1) / 2.0]
+    )[2])
 
     # Memory-optimized coordinate grids in physical space via broadcasting (FIX-10)
     i_idx = np.arange(rows, dtype=np.float32)[:, None, None]
@@ -190,7 +194,7 @@ def segment_heuristic_anatomy(
     expected_kc = known_kidney_center if known_kidney_center is not None else np.array([
         20.0 if target_side.lower() == "left" else -20.0,
         10.0,
-        (slices * dz) / 2.0
+        mid_z_phys
     ])
 
     # 1. Ribs & Bone (> 250 HU)
@@ -236,8 +240,7 @@ def segment_heuristic_anatomy(
         )
         kidney_mask = kidney_hu_candidate & (dist_to_center <= 55.0)
     else:
-        # Expected retroperitoneal renal fossa location:
-        expected_kc = np.array([20.0 if target_side.lower() == "left" else -20.0, 10.0, (slices * dz) / 2.0])
+        # Expected retroperitoneal renal fossa location is `expected_kc` (computed above)
         labeled, num_features = ndimage.label(kidney_hu_candidate)
         if num_features > 0:
             best_idx = 1
@@ -248,11 +251,9 @@ def segment_heuristic_anatomy(
                 if sz < 100:  # ignore micro specks
                     continue
                 c_coords = np.argwhere(comp)
-                mean_pos = np.array([
-                    origin[0] + np.mean(c_coords[:, 1]) * dx,
-                    origin[1] + np.mean(c_coords[:, 0]) * dy,
-                    origin[2] + np.mean(c_coords[:, 2]) * dz
-                ])
+                # Voxel order is [row, col, slice]; map the mean voxel through the full affine
+                # (the affine is linear, so this equals the mean of the physical positions).
+                mean_pos = spatial_orientation.voxel_to_physical(np.mean(c_coords, axis=0))
                 # Proximity to retroperitoneal renal fossa
                 dist = np.linalg.norm(mean_pos - expected_kc)
                 if dist < best_score:
@@ -406,7 +407,9 @@ def run_planning_pipeline(
     logger.info(f"Ingesting imaging data from: {input_p}")
     if input_p.is_dir():
         # Clinical DICOM series
-        dicom_res = load_dicom_series(input_p)
+        # With `allow_marginal` a series that fails the quality gate is still loaded so the
+        # explicit operator override (checked below) can decide; otherwise fail closed here.
+        dicom_res = load_dicom_series(input_p, raise_on_fail=not cfg.get("allow_marginal", False))
         volume_hu = dicom_res.volume_hu
         spatial = dicom_res.spatial_orientation
         quality_gate = dicom_res.quality_gate
@@ -421,62 +424,8 @@ def run_planning_pipeline(
         input_hash = compute_sha256_file(input_p)
         study_uid = f"NIFTI_STUDY_{input_p.stem}"
         series_uid = f"NIFTI_SERIES_{input_p.stem}"
-        # Real NIfTI Geometric Quality Evaluation
-        reasons = []
-        warnings = []
-        slice_th = float(spatial.spacing[2])
-        px_r = float(spatial.spacing[0])
-        px_c = float(spatial.spacing[1])
-        z_slices = volume_hu.shape[0]
-
-        if z_slices < 10:
-            reasons.append(f"Insufficient slices for 3D reconstruction (found {z_slices}, required >= 10)")
-        if slice_th > 2.5:
-            reasons.append(f"Slice thickness {slice_th:.2f}mm exceeds safe limit of 2.5mm")
-        elif slice_th > 1.25:
-            warnings.append(f"Slice thickness {slice_th:.2f}mm exceeds optimal 1.25mm")
-        if px_r > 1.5 or px_c > 1.5:
-            warnings.append(f"In-plane pixel spacing ({px_r:.2f}x{px_c:.2f}mm) is relatively coarse")
-        if np.all(volume_hu == 0):
-            reasons.append("Empty volume detected: all voxels are 0 HU")
-
-        # Check coordinate axis orthogonality (shear / oblique gantry)
-        if spatial.direction is not None and hasattr(spatial.direction, "shape") and spatial.direction.shape == (3, 3):
-            c0 = spatial.direction[:, 0]
-            c1 = spatial.direction[:, 1]
-            c2 = spatial.direction[:, 2]
-            dot_xy = abs(float(np.dot(c0, c1)))
-            dot_xz = abs(float(np.dot(c0, c2)))
-            dot_yz = abs(float(np.dot(c1, c2)))
-            max_non_ortho = max(dot_xy, dot_xz, dot_yz)
-            if max_non_ortho > 0.05:
-                reasons.append(f"Non-orthogonal or sheared NIfTI coordinate axes detected (dot={max_non_ortho:.3f} > 0.05)")
-
-        nifti_passed = len(reasons) == 0
-        geom_score = 1.0 if nifti_passed else max(0.0, 1.0 - len(reasons) * 0.3)
-        res_score = max(0.0, min(1.0, 1.25 / max(1.0, slice_th)))
-
-        if not nifti_passed:
-            quality_tier = 'INSUFFICIENT'
-        elif len(warnings) == 0 and slice_th <= 1.25:
-            quality_tier = 'HIGH'
-        else:
-            quality_tier = 'ACCEPTABLE'
-
-        from acucalyx.ingestion.quality_gate import QualityGateResult
-        quality_gate = QualityGateResult(
-            passed=nifti_passed,
-            rejection_reasons=reasons,
-            warnings=warnings,
-            geometry_score=float(geom_score),
-            resolution_score=float(res_score),
-            overall_quality_tier=quality_tier,
-            slice_thickness_mm=slice_th,
-            pixel_spacing_mm=(px_r, px_c),
-            slice_spacing_mm=slice_th,
-            is_contrast_enhanced=None,
-            reconstruction_kernel="Research/NIfTI"
-        )
+        # Real NIfTI geometric quality evaluation (shared with `acucalyx qc`)
+        quality_gate = evaluate_nifti_quality_gate(volume_hu, spatial)
 
     # Cryptographic Provenance record
     provenance = create_provenance_record(
@@ -548,6 +497,9 @@ def run_planning_pipeline(
                 )
             logger.warning("Clinical segmentation using audited heuristic fallback (HEURISTIC_FALLBACK_CLINICIAN_SIGNED_OFF)")
             ts_output.provenance.execution_mode = "HEURISTIC_FALLBACK_CLINICIAN_SIGNED_OFF"
+        # TotalSegmentator arrays are [Z, Y, X]; the pipeline works in [row, col, slice].
+        # Align (and fail closed on any shape mismatch) before masks touch volume_hu.
+        ts_output = ts_output.align_to_voxel_order(tuple(volume_hu.shape))
         anatomy_masks = totalsegmentator_output_to_corridor_masks(ts_output, spatial, side)
     elif not demo_mode and require_clinical:
         raise ValueError(
@@ -582,12 +534,12 @@ def run_planning_pipeline(
         min_volume_voxels=cfg.get("min_stone_voxels", 4)
     )
     if not raw_stones:
-        # Fallback to whole volume search excluding bone ribs
-        raw_stones = detect_stone_candidates(
-            ct_volume_hu=volume_hu,
-            spatial_orientation=spatial,
-            kidney_mask=None,
-            min_volume_voxels=cfg.get("min_stone_voxels", 4)
+        # Fail-safe: do NOT fall back to an unmasked whole-volume search. Without a kidney
+        # restriction any dense bone (ribs, vertebrae, pelvis, >400 HU) is indistinguishable
+        # from a calculus and would be planned as a renal stone.
+        logger.warning(
+            "No stone candidates detected inside the kidney envelope; "
+            "continuing with an empty stone list (no whole-volume fallback)."
         )
     stone_morphs: List[StoneMorphometry] = [
         compute_stone_morphometry(s, spatial) for s in raw_stones
@@ -813,7 +765,7 @@ def run_planning_pipeline(
     mesh_exports: Dict[str, MeshExportResult] = {}
 
     # Kidney mesh
-    is_demo_mode = config.get("demo_mode", False)
+    is_demo_mode = cfg.get("demo_mode", False)
     if is_demo_mode and (meshes_dir / "kidney.glb").exists():
         logger.info("Preserving high-fidelity anatomical kidney mesh in demo mode.")
     elif np.any(kidney_mask):
