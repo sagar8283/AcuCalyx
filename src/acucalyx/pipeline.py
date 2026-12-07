@@ -556,7 +556,11 @@ def run_planning_pipeline(
     # Step 4: Collecting System Visibility Gate
     # -------------------------------------------------------------
     logger.info("Evaluating pelvicalyceal system visibility...")
-    is_contrast = bool(cfg.get("is_contrast_enhanced", False))
+    is_contrast = (
+        quality_gate.is_contrast_enhanced
+        if (quality_gate is not None and quality_gate.is_contrast_enhanced is not None)
+        else bool(cfg.get("is_contrast_enhanced", False))
+    )
     pcs_result = classify_collecting_system_visibility(
         ct_volume_hu=volume_hu,
         kidney_mask=kidney_mask,
