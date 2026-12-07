@@ -4,6 +4,9 @@
  * and comparative formative/summative study sessions.
  */
 
+import { api } from '../services/api.js';
+import { escapeHtml } from '../utils/dom.js';
+
 export class UsabilityView {
   constructor() {
     this.container = document.getElementById('view-usability');
@@ -14,8 +17,8 @@ export class UsabilityView {
     if (!target) return;
     try {
       const [overviewRes, sessionsRes] = await Promise.all([
-        fetch('/api/usability/overview').then(r => r.ok ? r.json() : {}),
-        fetch('/api/usability/sessions').then(r => r.ok ? r.json() : []).catch(() => [])
+        api.get('/api/usability/overview').catch(() => ({})),
+        api.get('/api/usability/sessions').catch(() => [])
       ]);
       const data = overviewRes || {};
       const sessions = Array.isArray(sessionsRes) ? sessionsRes : [];
@@ -26,8 +29,8 @@ export class UsabilityView {
         <div class="metrics-grid">
           <div class="metric-card">
             <div class="metric-title">IEC 62366-1 Compliance</div>
-            <div class="metric-value" style="color: var(--accent-teal);">${data.status || '--'}</div>
-            <div class="metric-sub">${data.standard || 'Formative & Summative HF Testing'}</div>
+            <div class="metric-value" style="color: var(--accent-teal);">${escapeHtml(data.status || '--')}</div>
+            <div class="metric-sub">${escapeHtml(data.standard || 'Formative & Summative HF Testing')}</div>
           </div>
           <div class="metric-card">
             <div class="metric-title">NASA-TLX Mean Workload</div>
@@ -71,15 +74,15 @@ export class UsabilityView {
               <tbody>
                 ${sessions.length > 0 ? sessions.map(s => `
                   <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-                    <td style="padding: 8px; font-family: monospace; color: #00d2ff;">${s.session_id || s.id || '--'}</td>
-                    <td style="padding: 8px;">${s.clinician_id || s.investigator_id || '--'}</td>
-                    <td style="padding: 8px;"><span class="version-pill" style="font-size: 9px;">${s.workflow_mode || '--'}</span></td>
-                    <td style="padding: 8px;">${s.scenario_id || '--'}</td>
+                    <td style="padding: 8px; font-family: monospace; color: #00d2ff;">${escapeHtml(s.session_id || s.id || '--')}</td>
+                    <td style="padding: 8px;">${escapeHtml(s.clinician_id || s.investigator_id || '--')}</td>
+                    <td style="padding: 8px;"><span class="version-pill" style="font-size: 9px;">${escapeHtml(s.workflow_mode || '--')}</span></td>
+                    <td style="padding: 8px;">${escapeHtml(s.scenario_id || '--')}</td>
                     <td style="padding: 8px;">${s.total_elapsed_seconds != null ? `${Math.round(s.total_elapsed_seconds)}s` : '--'}</td>
                     <td style="padding: 8px; font-weight: 700; color: #38bdf8;">${s.nasa_tlx_score != null ? Number(s.nasa_tlx_score).toFixed(1) : '--'}</td>
                     <td style="padding: 8px; font-weight: 700; color: #00e5a3;">${s.system_usability_scale != null ? Number(s.system_usability_scale).toFixed(1) : '--'}</td>
-                    <td style="padding: 8px; color: ${s.critical_use_errors ? '#ef4444' : '#00e5a3'};">${s.critical_use_errors ?? 0}</td>
-                    <td style="padding: 8px;"><span class="state-badge state-ready" style="font-size: 9px;">${s.status || (s.trial_count > 0 ? 'RECORDED' : 'INITIALIZED')}</span></td>
+                    <td style="padding: 8px; color: ${s.critical_use_errors ? '#ef4444' : '#00e5a3'};">${escapeHtml(s.critical_use_errors ?? 0)}</td>
+                    <td style="padding: 8px;"><span class="state-badge state-ready" style="font-size: 9px;">${escapeHtml(s.status || (s.trial_count > 0 ? 'RECORDED' : 'INITIALIZED'))}</span></td>
                   </tr>
                 `).join('') : `
                   <tr>
@@ -94,7 +97,7 @@ export class UsabilityView {
         </div>
       `;
     } catch (err) {
-      target.innerHTML = `<div style="color: var(--status-error); padding: 20px;">Failed to load usability telemetry: ${err.message}</div>`;
+      target.innerHTML = `<div style="color: var(--status-error); padding: 20px;">Failed to load usability telemetry: ${escapeHtml(err.message)}</div>`;
     }
   }
 }

@@ -1196,11 +1196,11 @@
         <form onsubmit="event.preventDefault(); window.portalSwitchDoctor(document.getElementById('login-username').value, document.getElementById('login-password').value);">
           <div style="margin-bottom: 12px;">
             <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Username or Hospital Email</label>
-            <input type="text" id="login-username" value="elena.chen" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
+            <input type="text" id="login-username" value="" placeholder="e.g. elena.chen" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
           </div>
           <div style="margin-bottom: 16px;">
             <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Password</label>
-            <input type="password" id="login-password" value="password123" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
+            <input type="password" id="login-password" value="" placeholder="Enter hospital password" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
           </div>
           <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Authenticate & Open Private Vault</button>
         </form>

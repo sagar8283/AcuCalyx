@@ -3,8 +3,9 @@
  * Displays printable summary for OR timeout and surgeon verification.
  */
 
+import { api } from '../../services/api.js';
 import { caseService } from '../../services/caseService.js';
-import { authService } from '../../services/auth.js';
+import { escapeHtml } from '../../utils/dom.js';
 import { Modal } from './Modal.js';
 
 export class SummaryCardModal {
@@ -88,9 +89,8 @@ export class SummaryCardModal {
     if (stoneHu) stoneHu.textContent = (domHu && domHu !== '-- HU') ? domHu : 'Not computed';
     if (guysGrade) guysGrade.textContent = (domGrade && domGrade !== '--') ? domGrade : 'Not computed';
 
-    // Fetch structured stone metrics
-    fetch(`/api/cases/${caseId}/stones`)
-      .then(res => res.ok ? res.json() : null)
+    // Fetch structured stone metrics via api.js
+    api.get(`/api/cases/${caseId}/stones`)
       .then(stones => {
         if (stones && stones.length > 0) {
           const primary = stones[0];
@@ -101,9 +101,8 @@ export class SummaryCardModal {
       })
       .catch(() => {});
 
-    // Fetch real nephrolithometry (Guy's Stone Score)
-    fetch(`/api/cases/${caseId}/nephrolithometry`)
-      .then(res => res.ok ? res.json() : null)
+    // Fetch real nephrolithometry (Guy's Stone Score) via api.js
+    api.get(`/api/cases/${caseId}/nephrolithometry`)
       .then(neph => {
         if (guysGrade && neph?.guys_stone_score?.grade) {
           guysGrade.textContent = `GRADE ${neph.guys_stone_score.grade}`;
@@ -120,8 +119,7 @@ export class SummaryCardModal {
     if (carmDv) carmDv.textContent = activeCand.carm_dv_display || (domDv && domDv !== '--' ? domDv : 'Not computed');
 
     if (activeCandId) {
-      fetch(`/api/cases/${caseId}/fluoroscopy/${encodeURIComponent(activeCandId)}`)
-        .then(res => res.ok ? res.json() : null)
+      api.get(`/api/cases/${caseId}/fluoroscopy/${encodeURIComponent(activeCandId)}`)
         .then(fluoro => {
           const views = fluoro?.views;
           if (!views) return;
@@ -136,23 +134,25 @@ export class SummaryCardModal {
         .catch(() => {});
     }
 
-    // Populate Keyframe Previews using authenticated fetch
+    // Populate Keyframe Previews using authenticated api.getBlob
     const axialImg = document.getElementById('card-axial-img');
     const coronalImg = document.getElementById('card-coronal-img');
     const t = Date.now();
     if (axialImg) {
-      fetch(`/api/cases/${caseId}/keyframes/axial_keyframe.png?t=${t}`)
-        .then(res => res.ok ? res.blob() : null)
+      api.getBlob(`/api/cases/${caseId}/keyframes/axial_keyframe.png?t=${t}`)
         .then(blob => {
-          if (blob) axialImg.src = URL.createObjectURL(blob);
+          if (this._axialObjectUrl) URL.revokeObjectURL(this._axialObjectUrl);
+          this._axialObjectUrl = URL.createObjectURL(blob);
+          axialImg.src = this._axialObjectUrl;
         })
         .catch(() => {});
     }
     if (coronalImg) {
-      fetch(`/api/cases/${caseId}/keyframes/coronal_keyframe.png?t=${t}`)
-        .then(res => res.ok ? res.blob() : null)
+      api.getBlob(`/api/cases/${caseId}/keyframes/coronal_keyframe.png?t=${t}`)
         .then(blob => {
-          if (blob) coronalImg.src = URL.createObjectURL(blob);
+          if (this._coronalObjectUrl) URL.revokeObjectURL(this._coronalObjectUrl);
+          this._coronalObjectUrl = URL.createObjectURL(blob);
+          coronalImg.src = this._coronalObjectUrl;
         })
         .catch(() => {});
     }
@@ -171,13 +171,13 @@ export class SummaryCardModal {
           const isActive = (c.candidate_id === (matrix.active_candidate_id || activeCandId));
           if (isActive) tr.style.background = '#f0fdf4';
           tr.innerHTML = `
-            <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${c.candidate_id} ${isActive ? '⭐' : ''}</td>
-            <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.target_calyx_name || c.target_calyx_id || 'Lower Pole'}</td>
+            <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${escapeHtml(c.candidate_id)} ${isActive ? '⭐' : ''}</td>
+            <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.target_calyx_name || c.target_calyx_id || '--')}</td>
             <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.tract_length_mm?.value ?? (typeof c.tract_length_mm === 'number' ? c.tract_length_mm.toFixed(1) : '--')} mm</td>
             <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${c.colon_clearance?.value ?? '--'} mm</td>
             <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${c.pleural_clearance?.value ?? '--'} mm</td>
             <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${c.rigid_accessible_stone_percent?.value ?? '--'}%</td>
-            <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${c.clinical_tradeoff_summary || ''}</td>
+            <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${escapeHtml(c.clinical_tradeoff_summary || '')}</td>
           `;
           tbody.appendChild(tr);
         });

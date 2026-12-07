@@ -66,9 +66,22 @@
   };
 
   // Switch doctor credential
-  window.portalSwitchDoctor = async function (username, password = 'password123') {
+  window.portalSwitchDoctor = async function (username, password) {
     if (window.__acucalyxApp?.doctorModal) {
       await window.__acucalyxApp.doctorModal.switchDoctor(username, password);
+      return;
+    }
+    if (!password) {
+      const userEl = document.getElementById('login-username');
+      const passEl = document.getElementById('login-password');
+      if (userEl) userEl.value = username || '';
+      if (passEl) {
+        passEl.value = '';
+        passEl.focus();
+      }
+      if (window.showToast) {
+        window.showToast(`Enter password for ${username} to sign in.`, 'info');
+      }
       return;
     }
     try {
@@ -88,8 +101,6 @@
     } catch (err) {
       if (window.showToast) {
         window.showToast(`Doctor switch error: ${err.message}`, 'error');
-      } else {
-        alert(`Doctor switch error: ${err.message}`);
       }
     }
   };

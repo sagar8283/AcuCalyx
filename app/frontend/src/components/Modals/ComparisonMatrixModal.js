@@ -4,6 +4,7 @@
  */
 
 import { caseService } from '../../services/caseService.js';
+import { escapeHtml } from '../../utils/dom.js';
 import { Modal } from './Modal.js';
 
 export class ComparisonMatrixModal {
@@ -63,7 +64,7 @@ export class ComparisonMatrixModal {
           loading.innerHTML = `
             <div style="color: var(--accent-red); padding: 24px; text-align: center;">
               <div style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Unable to Load Matrix</div>
-              <div style="font-size: 12px; color: var(--text-secondary);">${err.message}</div>
+              <div style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(err.message)}</div>
             </div>
           `;
         }
@@ -133,17 +134,21 @@ export class ComparisonMatrixModal {
 
           const ribRel = c.rib_relation || c.access_rib_classification || 'N/A';
 
+          const safeCid = escapeHtml(c.candidate_id);
+          const safeCalyx = escapeHtml(c.target_calyx_name || c.target_calyx_id || c.target_calyx || '--');
+          const safeRib = escapeHtml(ribRel);
+
           return `
             <tr>
-              <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${c.candidate_id}</strong></td>
-              <td>${c.target_calyx_name || c.target_calyx_id || c.target_calyx || '--'}</td>
+              <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${safeCid}</strong></td>
+              <td>${safeCalyx}</td>
               <td>${lenMm} mm</td>
               <td><strong style="color: var(--accent-teal);">${clrMm} mm</strong></td>
               <td>${stoneFrac}</td>
               <td>${deflDeg}</td>
-              <td><span class="meta-tag">${ribRel}</span></td>
+              <td><span class="meta-tag">${safeRib}</span></td>
               <td>
-                <button class="btn btn-xs btn-primary" onclick="window.selectTrajectory('${c.candidate_id}')">
+                <button class="btn btn-xs btn-primary" data-select-cand="${safeCid}" onclick="window.selectTrajectory(this.dataset.selectCand)">
                   Select Tract
                 </button>
               </td>

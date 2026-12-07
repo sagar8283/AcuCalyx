@@ -38,6 +38,21 @@
       };
     }
 
+    function escapeHtml(value) {
+      if (typeof window.__acucalyxEscapeHtml === 'function') {
+        return window.__acucalyxEscapeHtml(value);
+      }
+      if (value === null || value === undefined) return '';
+      return String(value).replace(/[&<>"'`]/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+        '`': '&#96;'
+      })[ch]);
+    }
+
     // Global non-blocking Toast notification system (FIX-5)
     window.showToast = window.showToast || function(message, type = 'info', durationMs = 3500) {
       const toast = document.createElement('div');
@@ -905,9 +920,9 @@
         if (c.uncertainty && c.uncertainty.length > 0) {
           mcHtml = c.uncertainty.map(u => `
             <div class="metric-row">
-              <span>MC Risk (${u.hazard_name}):</span>
+              <span>MC Risk (${escapeHtml(u.hazard_name)}):</span>
               <strong class="metric-val" style="color: ${u.collision_probability > 0.05 ? 'var(--accent-red)' : 'var(--accent-teal)'};">
-                ${(u.collision_probability * 100).toFixed(1)}% [${u.risk_category}]
+                ${(u.collision_probability * 100).toFixed(1)}% [${escapeHtml(u.risk_category)}]
               </strong>
             </div>
           `).join('');
@@ -915,12 +930,12 @@
 
         card.innerHTML = `
           <div class="candidate-header">
-            <span style="font-weight: 700; color: var(--text-primary);">Candidate ${letter} (${c.candidate_id})</span>
+            <span style="font-weight: 700; color: var(--text-primary);">Candidate ${letter} (${escapeHtml(c.candidate_id)})</span>
             <span class="${badgeClass}">${badgeIcon} ${badgeLabel}</span>
           </div>
           <div class="metric-row">
             <span>Target Calyx:</span>
-            <strong>${c.target_calyx}</strong>
+            <strong>${escapeHtml(c.target_calyx)}</strong>
           </div>
           <div class="metric-row">
             <span>Tract Length:</span>
@@ -936,7 +951,7 @@
           </div>
           <div class="metric-row">
             <span>Rib Approach:</span>
-            <strong>${c.access_rib_classification}</strong>
+            <strong>${escapeHtml(c.access_rib_classification)}</strong>
           </div>
           ${mcHtml}
         `;
@@ -1696,8 +1711,8 @@
       if (tbody) {
         tbody.innerHTML = calyces.map(c => `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${c.calyx_group} (${c.calyx_id})</td>
-            <td style="padding: 6px 8px;">${c.access_mode}</td>
+            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${escapeHtml(c.calyx_group)} (${escapeHtml(c.calyx_id)})</td>
+            <td style="padding: 6px 8px;">${escapeHtml(c.access_mode)}</td>
             <td style="padding: 6px 8px;">${c.ipa_deg ? c.ipa_deg.toFixed(1) + '°' : '--'}</td>
             <td style="padding: 6px 8px;">${c.required_deflection_deg.toFixed(1)}°</td>
             <td style="padding: 6px 8px;">${c.max_deflection_deg.toFixed(1)}°</td>
@@ -1731,16 +1746,16 @@
         const stones = data.stones || [];
         tbody.innerHTML = stones.map(s => `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 6px 8px; font-family: monospace; font-weight: 600;">${s.stone_id}</td>
-            <td style="padding: 6px 8px; color: var(--accent-cyan); font-weight: 600;">${s.calyx_id}</td>
-            <td style="padding: 6px 8px;">${s.total_volume_mm3}</td>
+            <td style="padding: 6px 8px; font-family: monospace; font-weight: 600;">${escapeHtml(s.stone_id)}</td>
+            <td style="padding: 6px 8px; color: var(--accent-cyan); font-weight: 600;">${escapeHtml(s.calyx_id)}</td>
+            <td style="padding: 6px 8px;">${escapeHtml(s.total_volume_mm3)}</td>
             <td style="padding: 6px 8px; font-weight: 700; color: #10b981;">${(s.coverage_fraction * 100).toFixed(0)}%</td>
             <td style="padding: 6px 8px;">
               <span class="version-pill" style="background: ${s.access_class === 'FULLY_ACCESSIBLE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'}; color: ${s.access_class === 'FULLY_ACCESSIBLE' ? '#10b981' : '#f59e0b'};">
-                ${s.access_class}
+                ${escapeHtml(s.access_class)}
               </span>
             </td>
-            <td style="padding: 6px 8px; color: var(--text-secondary);">${s.access_mode || 'Flexible Laser Lithotripsy'}</td>
+            <td style="padding: 6px 8px; color: var(--text-secondary);">${escapeHtml(s.access_mode || 'Flexible Laser Lithotripsy')}</td>
           </tr>
         `).join('');
       }
@@ -1759,15 +1774,15 @@
         return `
           <div style="background: #0b0e14; border: 1px solid ${isCompatible ? '#10b981' : '#f59e0b'}; border-radius: 6px; padding: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <span style="font-size: 13px; font-weight: 700; color: ${isCompatible ? '#10b981' : '#f59e0b'};">${p.caliber_class} (${p.sheath_french} Fr)</span>
+              <span style="font-size: 13px; font-weight: 700; color: ${isCompatible ? '#10b981' : '#f59e0b'};">${escapeHtml(p.caliber_class)} (${escapeHtml(p.sheath_french)} Fr)</span>
               <span class="version-pill" style="background: ${isCompatible ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'}; color: ${isCompatible ? '#10b981' : '#f59e0b'};">
-                ${p.infundibular_clearance_status}
+                ${escapeHtml(p.infundibular_clearance_status)}
               </span>
             </div>
-            <div style="font-size: 11px; margin-bottom: 4px;">Sheath Outer Diameter: <strong>${p.sheath_outer_diameter_mm} mm</strong> (Min Feret: ${p.minimum_lumen_feret_required_mm} mm)</div>
-            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 6px;">Lithotripsy: <strong>${p.primary_lithotripsy_modality}</strong> | ${p.evacuation_mechanism}</div>
+            <div style="font-size: 11px; margin-bottom: 4px;">Sheath Outer Diameter: <strong>${escapeHtml(p.sheath_outer_diameter_mm)} mm</strong> (Min Feret: ${escapeHtml(p.minimum_lumen_feret_required_mm)} mm)</div>
+            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 6px;">Lithotripsy: <strong>${escapeHtml(p.primary_lithotripsy_modality)}</strong> | ${escapeHtml(p.evacuation_mechanism)}</div>
             <div style="font-size: 10.5px; color: #94a3b8; border-top: 1px solid #1e293b; padding-top: 6px; line-height: 1.35;">
-              ${p.relative_operative_tradeoffs}
+              ${escapeHtml(p.relative_operative_tradeoffs)}
             </div>
           </div>
         `;
@@ -1811,14 +1826,14 @@
         container.innerHTML = phantoms.map(p => `
           <div style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; margin-top: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-              <strong style="color: var(--accent-cyan); font-size: 12px;">${p.phantom_id}</strong>
-              <span class="version-pill" style="color: #10b981; background: rgba(16, 185, 129, 0.15);">${p.material}</span>
+              <strong style="color: var(--accent-cyan); font-size: 12px;">${escapeHtml(p.phantom_id)}</strong>
+              <span class="version-pill" style="color: #10b981; background: rgba(16, 185, 129, 0.15);">${escapeHtml(p.material)}</span>
             </div>
-            <div style="color: var(--text-secondary); margin-bottom: 6px;">${p.description}</div>
+            <div style="color: var(--text-secondary); margin-bottom: 6px;">${escapeHtml(p.description)}</div>
             <div style="display: flex; gap: 14px; color: var(--text-secondary); font-size: 10.5px;">
-              <span>Refractive Index: <strong style="color: #fff;">${p.refractive_index}</strong></span>
-              <span>Optical Fiducials: <strong style="color: #fff;">${p.fiducials_count}</strong></span>
-              <span>Pelvis Volume: <strong style="color: #fff;">${p.pelvis_volume_mm3} mm³</strong></span>
+              <span>Refractive Index: <strong style="color: #fff;">${escapeHtml(p.refractive_index)}</strong></span>
+              <span>Optical Fiducials: <strong style="color: #fff;">${escapeHtml(p.fiducials_count)}</strong></span>
+              <span>Pelvis Volume: <strong style="color: #fff;">${escapeHtml(p.pelvis_volume_mm3)} mm³</strong></span>
             </div>
           </div>
         `).join('');
@@ -1955,7 +1970,7 @@
         loading.innerHTML = `
           <div style="color: var(--accent-red); padding: 24px; text-align: center;">
             <div style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">Comparison Matrix Unavailable</div>
-            <div style="font-size: 12px; color: var(--text-secondary);">${err.message}</div>
+            <div style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(err.message)}</div>
           </div>
         `;
       }
@@ -1993,6 +2008,7 @@
       candidates.forEach((c, idx) => {
         const letter = String.fromCharCode(65 + (idx % 26));
         const isActive = (c.candidate_id === activeId);
+        const safeCid = escapeHtml(c.candidate_id);
         const th = document.createElement('th');
         th.className = `matrix-candidate-col ${isActive ? 'matrix-active-col' : ''}`;
         th.innerHTML = `
@@ -2000,8 +2016,8 @@
             <span style="font-size: 13px; font-weight: 800; color: var(--text-primary);">Candidate ${letter}</span>
             ${isActive ? '<span class="version-pill" style="background: rgba(0, 229, 163, 0.15); color: #00e5a3; font-weight: 700; font-size: 9px;">ACTIVE PLAN</span>' : ''}
           </div>
-          <div style="font-size: 10px; color: var(--text-secondary); font-family: var(--font-mono);">${c.candidate_id}</div>
-          <button class="btn btn-sm ${isActive ? 'btn-success' : 'btn-primary'}" style="width: 100%; margin-top: 6px; font-size: 10px;" onclick="selectTractFromMatrix('${c.candidate_id}')">
+          <div style="font-size: 10px; color: var(--text-secondary); font-family: var(--font-mono);">${safeCid}</div>
+          <button class="btn btn-sm ${isActive ? 'btn-success' : 'btn-primary'}" style="width: 100%; margin-top: 6px; font-size: 10px;" data-cand-id="${safeCid}" onclick="selectTractFromMatrix(this.dataset.candId)">
             ${isActive ? 'Selected' : 'Select This Tract'}
           </button>
         `;
@@ -2029,10 +2045,10 @@
         tbody.appendChild(tr);
       }
 
-      addMatrixRow('Target Calyx', c => `<strong>${c.target_calyx_name}</strong> <span style="font-size: 10px; color: var(--text-secondary);">(${c.target_calyx_id})</span>`);
+      addMatrixRow('Target Calyx', c => `<strong>${escapeHtml(c.target_calyx_name)}</strong> <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.target_calyx_id)})</span>`);
       addMatrixRow('Working Tract Depth', c => formatMetricValue(c.tract_length_mm));
       addMatrixRow('Puncture Angles', c => `Coronal: ${formatMetricValue(c.puncture_angle_coronal_deg)}<br>Sagittal: ${formatMetricValue(c.puncture_angle_sagittal_deg)}`);
-      addMatrixRow('Rib Intercostal Relation', c => `<strong>${c.rib_relation}</strong>`);
+      addMatrixRow('Rib Intercostal Relation', c => `<strong>${escapeHtml(c.rib_relation)}</strong>`);
       addMatrixRow('Pleural Reflection Clearance', c => {
         const val = c.pleural_clearance?.value;
         const color = (val !== null && val < 10) ? 'color: var(--accent-red); font-weight: 700;' : '';
@@ -2044,18 +2060,18 @@
         return `<span style="${color}">${formatMetricValue(c.colon_clearance)}</span>`;
       });
       addMatrixRow('Major Vascular Margin', c => formatMetricValue(c.vascular_clearance));
-      addMatrixRow('Rigid Scope Reach', c => `${formatMetricValue(c.rigid_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${c.rigid_accessible_stone_volume_mm3?.value ?? '--'} mm³)</span>`);
-      addMatrixRow('Flexible Scope Reach', c => `${formatMetricValue(c.flexible_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${c.flexible_accessible_stone_volume_mm3?.value ?? '--'} mm³)</span>`);
+      addMatrixRow('Rigid Scope Reach', c => `${formatMetricValue(c.rigid_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.rigid_accessible_stone_volume_mm3?.value ?? '--')} mm³)</span>`);
+      addMatrixRow('Flexible Scope Reach', c => `${formatMetricValue(c.flexible_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.flexible_accessible_stone_volume_mm3?.value ?? '--')} mm³)</span>`);
       addMatrixRow('Inaccessible Volume', c => formatMetricValue(c.inaccessible_stone_volume_mm3));
-      addMatrixRow('Sheath Caliber (EAU)', c => `<div style="font-size: 11px; line-height: 1.35;">${c.caliber_suitability_considerations}</div>`);
-      addMatrixRow('Irrigation Pressure Risk', c => `<div style="font-size: 11px; line-height: 1.35;">${c.irrigation_pressure_risk}</div>`);
+      addMatrixRow('Sheath Caliber (EAU)', c => `<div style="font-size: 11px; line-height: 1.35;">${escapeHtml(c.caliber_suitability_considerations)}</div>`);
+      addMatrixRow('Irrigation Pressure Risk', c => `<div style="font-size: 11px; line-height: 1.35;">${escapeHtml(c.irrigation_pressure_risk)}</div>`);
       addMatrixRow('Uncertainty Flags', c => {
         if (!c.uncertainty_flags || c.uncertainty_flags.length === 0) {
           return '<span style="color: #10b981; font-size: 11px;">No anatomical flags</span>';
         }
-        return c.uncertainty_flags.map(f => `<span class="version-pill" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 9px; display: inline-block; margin-bottom: 2px;">${f}</span>`).join(' ');
+        return c.uncertainty_flags.map(f => `<span class="version-pill" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 9px; display: inline-block; margin-bottom: 2px;">${escapeHtml(f)}</span>`).join(' ');
       });
-      addMatrixRow('Clinical Trade-Off Summary', c => `<div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;">${c.clinical_tradeoff_summary}</div>`);
+      addMatrixRow('Clinical Trade-Off Summary', c => `<div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;">${escapeHtml(c.clinical_tradeoff_summary)}</div>`);
 
       table.appendChild(tbody);
     }
@@ -2104,13 +2120,13 @@
             const isActive = (c.candidate_id === (matrix.active_candidate_id || selectedCandidateId));
             if (isActive) tr.style.background = '#f0fdf4';
             tr.innerHTML = `
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${c.candidate_id} ${isActive ? '⭐' : ''}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.target_calyx_name}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.tract_length_mm?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${c.colon_clearance?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${c.pleural_clearance?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${c.rigid_accessible_stone_percent?.value ?? '--'}%</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${c.clinical_tradeoff_summary}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${escapeHtml(c.candidate_id)} ${isActive ? '⭐' : ''}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.target_calyx_name)}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.tract_length_mm?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${escapeHtml(c.colon_clearance?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${escapeHtml(c.pleural_clearance?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${escapeHtml(c.rigid_accessible_stone_percent?.value ?? '--')}%</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${escapeHtml(c.clinical_tradeoff_summary)}</td>
             `;
             tbody.appendChild(tr);
           });
@@ -2533,7 +2549,7 @@
           <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">IEC 62366-1 Formative Trial Breakdown</div>
           <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.6;">
             <div><strong>Total Evaluated Trials:</strong> ${rep.total_trials} (Baseline: ${rep.baseline_trial_count}, AcuCalyx: ${rep.acucalyx_trial_count})</div>
-            <div><strong>Investigator:</strong> ${rep.investigator_id}</div>
+            <div><strong>Investigator:</strong> ${escapeHtml(rep.investigator_id)}</div>
             <div><strong>Critical Use Errors Observed:</strong> Baseline: ${rep.critical_errors_observed?.baseline_total ?? 0} | AcuCalyx: ${rep.critical_errors_observed?.acucalyx_total ?? 0}</div>
             <div><strong>Automated Proposal Acceptance:</strong> ${rep.acceptance_metrics?.accepted_count ?? 0} accepted, ${rep.acceptance_metrics?.override_count ?? 0} overrides (${acceptPct}% acceptance)</div>
           </div>
@@ -2563,25 +2579,25 @@
         const guide = await res.json();
         renderDiscoveryGuide(guide);
       } catch (err) {
-        container.innerHTML = `<div style="color: #ef4444; padding: 20px;">Error loading guide: ${err.message}</div>`;
+        container.innerHTML = `<div style="color: #ef4444; padding: 20px;">Error loading guide: ${escapeHtml(err.message)}</div>`;
       }
     }
 
     function renderDiscoveryGuide(guide) {
       const container = document.getElementById('discovery-guide-content');
-      let html = `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">Version: <strong>${guide.version}</strong> • Objective: <strong>${guide.objective}</strong></div>`;
+      let html = `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">Version: <strong>${escapeHtml(guide.version)}</strong> • Objective: <strong>${escapeHtml(guide.objective)}</strong></div>`;
       (guide.sections || []).forEach(sec => {
         html += `
           <div style="background: var(--bg-surface-elevated, #131b2e); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; margin-bottom: 12px;">
-            <div style="font-size: 13px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">${sec.title}</div>
-            ${sec.description ? `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${sec.description}</div>` : ''}
+            <div style="font-size: 13px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">${escapeHtml(sec.title)}</div>
+            ${sec.description ? `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${escapeHtml(sec.description)}</div>` : ''}
         `;
         if (sec.questions) {
           sec.questions.forEach(q => {
             html += `
               <div style="margin-top: 8px; padding-left: 8px; border-left: 2px solid #6366f1;">
-                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${q.text}</div>
-                <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 2px;">Options: ${q.options ? q.options.join(' • ') : 'Open response'}</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${escapeHtml(q.text)}</div>
+                <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 2px;">Options: ${q.options ? q.options.map(o => escapeHtml(o)).join(' • ') : 'Open response'}</div>
               </div>
             `;
           });
@@ -2590,8 +2606,8 @@
           sec.dimensions.forEach(d => {
             html += `
               <div style="margin-top: 8px; padding-left: 8px; border-left: 2px solid #10b981;">
-                <div style="font-size: 11.5px; font-weight: 600; color: #38bdf8;">${d.label}</div>
-                <div style="font-size: 10.5px; color: var(--text-secondary);">${d.description}</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #38bdf8;">${escapeHtml(d.label)}</div>
+                <div style="font-size: 10.5px; color: var(--text-secondary);">${escapeHtml(d.description)}</div>
               </div>
             `;
           });
@@ -2698,7 +2714,7 @@
           tbody.appendChild(tr);
         });
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="8" style="color: #ef4444; padding: 14px;">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="color: #ef4444; padding: 14px;">Error: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -2717,7 +2733,7 @@
         
         let readersHtml = '<div style="margin-bottom: 10px;"><strong>Expert Readers:</strong> ';
         (data.readers || []).forEach(r => {
-          readersHtml += `<span class="version-pill" style="margin-right: 6px; font-size: 10px;">${r.reader_id} (${r.experience_years}y exp, conf: ${r.confidence_score})</span>`;
+          readersHtml += `<span class="version-pill" style="margin-right: 6px; font-size: 10px;">${escapeHtml(r.reader_id)} (${escapeHtml(r.experience_years)}y exp, conf: ${escapeHtml(r.confidence_score)})</span>`;
         });
         readersHtml += '</div>';
 
@@ -2738,10 +2754,10 @@
             const isWarn = cMet.is_high_disagreement;
             calyxTable += `
               <tr style="border-bottom: 1px solid #1e293b;">
-                <td style="padding: 4px 6px; font-weight: 600;">${cName}</td>
-                <td style="padding: 4px 6px;">${(cMet.concordance_fraction * 100).toFixed(0)}% (${cMet.num_readers} readers)</td>
-                <td style="padding: 4px 6px; font-family: var(--font-mono);">${cMet.consensus_centroid_lps.join(', ')}</td>
-                <td style="padding: 4px 6px; color: ${isWarn ? '#ef4444' : '#10b981'}; font-weight: 700;">${cMet.dispersion_radius_mm} mm</td>
+                <td style="padding: 4px 6px; font-weight: 600;">${escapeHtml(cName)}</td>
+                <td style="padding: 4px 6px;">${(cMet.concordance_fraction * 100).toFixed(0)}% (${escapeHtml(cMet.num_readers)} readers)</td>
+                <td style="padding: 4px 6px; font-family: var(--font-mono);">${escapeHtml((cMet.consensus_centroid_lps || []).join(', '))}</td>
+                <td style="padding: 4px 6px; color: ${isWarn ? '#ef4444' : '#10b981'}; font-weight: 700;">${escapeHtml(cMet.dispersion_radius_mm)} mm</td>
                 <td style="padding: 4px 6px;">${isWarn ? 'HIGH DISPERSION' : 'CONCORDANT'}</td>
               </tr>
             `;
@@ -2753,14 +2769,14 @@
         if (data.consensus && data.consensus.infundibular_diameters_consensus) {
           infundibulumHtml = '<div style="margin-top: 8px;"><strong>Consensus Infundibulum Calipers:</strong> ';
           for (const [cName, stats] of Object.entries(data.consensus.infundibular_diameters_consensus)) {
-            infundibulumHtml += `<span style="margin-right: 12px; color: #cbd5e1;">${cName}: <strong>${stats.mean_mm} ± ${stats.std_mm} mm</strong></span>`;
+            infundibulumHtml += `<span style="margin-right: 12px; color: #cbd5e1;">${escapeHtml(cName)}: <strong>${escapeHtml(stats.mean_mm)} ± ${escapeHtml(stats.std_mm)} mm</strong></span>`;
           }
           infundibulumHtml += '</div>';
         }
 
         content.innerHTML = readersHtml + calyxTable + infundibulumHtml;
       } catch (err) {
-        content.innerHTML = `<span style="color: #ef4444;">Error inspecting case: ${err.message}</span>`;
+        content.innerHTML = `<span style="color: #ef4444;">Error inspecting case: ${escapeHtml(err.message)}</span>`;
       }
     }
 

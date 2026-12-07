@@ -6,6 +6,7 @@
 import { caseService } from '../services/caseService.js';
 import { authService } from '../services/auth.js';
 import { learningService } from '../services/learningService.js';
+import { escapeHtml } from '../utils/dom.js';
 
 export class DashboardView {
   constructor() {
@@ -75,18 +76,24 @@ export class DashboardView {
 
     tbody.innerHTML = cases.map((c) => {
       const side = (c.target_side || 'left').toUpperCase();
-      const ptId = c.patient_id || c.case_id;
-      const stateClass = `state-${c.state.toLowerCase()}`;
+      const safeSide = escapeHtml(side);
+      const safeSideLower = escapeHtml(side.toLowerCase());
+      const safePtId = escapeHtml(c.patient_id || c.case_id);
+      const safeIndication = escapeHtml(c.clinical_indication || 'Lower pole nephrolithiasis (>20mm)');
+      const safeState = escapeHtml(c.state || '');
+      const stateClass = escapeHtml(`state-${(c.state || '').toLowerCase()}`);
+      const safeOwner = escapeHtml(c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Unassigned');
+      const safeCaseId = escapeHtml(c.case_id);
 
       return `
         <tr>
-          <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${ptId}</strong></td>
-          <td>${c.clinical_indication || 'Lower pole nephrolithiasis (>20mm)'}</td>
-          <td><span class="meta-tag laterality-${side.toLowerCase()}">${side}</span></td>
-          <td><span class="state-badge ${stateClass}">${c.state}</span></td>
-          <td>${c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Unassigned'}</td>
+          <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${safePtId}</strong></td>
+          <td>${safeIndication}</td>
+          <td><span class="meta-tag laterality-${safeSideLower}">${safeSide}</span></td>
+          <td><span class="state-badge ${stateClass}">${safeState}</span></td>
+          <td>${safeOwner}</td>
           <td>
-            <button class="btn btn-xs btn-primary" onclick="window.portalSelectCaseAndRehearse('${c.case_id}')">
+            <button class="btn btn-xs btn-primary" data-case-id="${safeCaseId}" onclick="window.portalSelectCaseAndRehearse(this.dataset.caseId)">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg> <span>Rehearse</span>
             </button>
           </td>

@@ -53,6 +53,23 @@ class ApiService {
     return this.handleResponse(res);
   }
 
+  async getBlob(endpoint, options = {}) {
+    const headers = {};
+    const token = authService.getToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch(`${this.baseUrl}${endpoint}`, {
+      method: 'GET',
+      headers,
+      signal: options.signal
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP Error ${res.status}`);
+    }
+    return res.blob();
+  }
+
   async handleResponse(res) {
     if (!res.ok) {
       let errorMsg = `HTTP Error ${res.status}`;

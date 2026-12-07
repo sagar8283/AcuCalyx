@@ -4,6 +4,9 @@
  * calyx sensitivity, and Hausdorff 95th percentile metrics.
  */
 
+import { api } from '../services/api.js';
+import { escapeHtml } from '../utils/dom.js';
+
 export class ValidationView {
   constructor() {
     this.container = document.getElementById('view-validation');
@@ -17,11 +20,7 @@ export class ValidationView {
       btn.textContent = 'Running M15-V Benchmark...';
     }
     try {
-      const res = await fetch('/api/validation/ctu/benchmark/run', { method: 'POST' });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `HTTP ${res.status}`);
-      }
+      await api.post('/api/validation/ctu/benchmark/run', {});
       if (typeof window.showToast === 'function') {
         window.showToast('M15-V CTU validation benchmark re-evaluated.', 'success');
       }
@@ -39,9 +38,7 @@ export class ValidationView {
     const target = document.getElementById('validation-content-container');
     if (!target) return;
     try {
-      const res = await fetch('/api/validation/m15-ctu-validation-gate');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await api.get('/api/validation/m15-ctu-validation-gate');
       const cases = data.cases || data.report?.case_evaluations || [];
       const maeVal = data.summary_metrics?.centerline_mae_mean_mm ?? data.mean_surface_distance_mm ?? null;
       const sensVal = data.summary_metrics?.calyx_sensitivity_mean != null
@@ -52,8 +49,8 @@ export class ValidationView {
         <div class="metrics-grid">
           <div class="metric-card">
             <div class="metric-title">M15-V Gate Decision</div>
-            <div class="metric-value" style="color: var(--accent-teal);">${data.status || '--'}</div>
-            <div class="metric-sub">${data.executive_decision || 'Awaiting multi-reader cohort evaluation'}</div>
+            <div class="metric-value" style="color: var(--accent-teal);">${escapeHtml(data.status || '--')}</div>
+            <div class="metric-sub">${escapeHtml(data.executive_decision || 'Awaiting multi-reader cohort evaluation')}</div>
           </div>
           <div class="metric-card">
             <div class="metric-title">Centerline MAE (Mean Error)</div>
@@ -95,13 +92,13 @@ export class ValidationView {
               <tbody>
                 ${cases.length > 0 ? cases.map(c => `
                   <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-                    <td style="padding: 8px; font-family: monospace; color: #00d2ff;">${c.case_id}</td>
-                    <td style="padding: 8px;">${c.pathology || '--'}</td>
+                    <td style="padding: 8px; font-family: monospace; color: #00d2ff;">${escapeHtml(c.case_id)}</td>
+                    <td style="padding: 8px;">${escapeHtml(c.pathology || '--')}</td>
                     <td style="padding: 8px; font-weight: 700; color: #38bdf8;">${c.centerline_mae_mm != null ? `${c.centerline_mae_mm.toFixed(2)} mm` : '--'}</td>
                     <td style="padding: 8px;">${c.hausdorff_distance_h95_mm != null ? `${c.hausdorff_distance_h95_mm.toFixed(2)} mm` : '--'}</td>
                     <td style="padding: 8px; font-weight: 700; color: #00e5a3;">${c.calyx_sensitivity != null ? `${(c.calyx_sensitivity * 100).toFixed(1)}%` : '--'}</td>
                     <td style="padding: 8px;">${c.dice_similarity_coefficient != null ? c.dice_similarity_coefficient.toFixed(3) : '--'}</td>
-                    <td style="padding: 8px;"><span class="state-badge ${c.decision === 'FAIL' ? 'state-rejected' : 'state-ready'}" style="font-size: 9px;">${c.decision || '--'}</span></td>
+                    <td style="padding: 8px;"><span class="state-badge ${c.decision === 'FAIL' ? 'state-rejected' : 'state-ready'}" style="font-size: 9px;">${escapeHtml(c.decision || '--')}</span></td>
                   </tr>
                 `).join('') : `
                   <tr>
@@ -120,7 +117,7 @@ export class ValidationView {
         this.reEvaluateValidationGate();
       });
     } catch (err) {
-      target.innerHTML = `<div style="color: var(--status-error); padding: 20px;">Failed to load validation gate metrics: ${err.message}</div>`;
+      target.innerHTML = `<div style="color: var(--status-error); padding: 20px;">Failed to load validation gate metrics: ${escapeHtml(err.message)}</div>`;
     }
   }
 }

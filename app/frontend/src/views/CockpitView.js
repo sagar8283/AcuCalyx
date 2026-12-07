@@ -5,6 +5,7 @@
 
 import { caseService } from '../services/caseService.js';
 import { endoscopyService } from '../services/endoscopyService.js';
+import { escapeHtml } from '../utils/dom.js';
 
 export class CockpitView {
   constructor() {
@@ -75,8 +76,8 @@ export class CockpitView {
       if (calycesRows.length > 0) {
         tbody.innerHTML = calycesRows.map(r => `
           <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${r.calyx_label}</td>
-            <td style="padding: 6px 8px;">${r.access_mode}</td>
+            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${escapeHtml(r.calyx_label)}</td>
+            <td style="padding: 6px 8px;">${escapeHtml(r.access_mode)}</td>
             <td style="padding: 6px 8px;">${typeof r.ipa_deg === 'number' ? `${r.ipa_deg.toFixed(1)}°` : '--'}</td>
             <td style="padding: 6px 8px;">${typeof r.req_defl === 'number' ? `${r.req_defl.toFixed(1)}°` : '--'}</td>
             <td style="padding: 6px 8px;">${typeof r.limit_defl === 'number' ? `${r.limit_defl.toFixed(1)}°` : '--'}</td>
