@@ -16,7 +16,7 @@ Coordinates all modules from clinical CT ingestion through to:
 - Cryptographic SHA-256 provenance tracking
 """
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from enum import Enum
 import json
 import logging
@@ -88,6 +88,7 @@ class PlanningPipelineResult:
     report_pdf_path: Optional[Path]
     output_dir: Path
     status: str  # 'SUCCESS', 'GATE_REJECTED', 'PARTIAL'
+    missing_hazards: List[str] = field(default_factory=list)
 
 
 class SegmentationMethod(str, Enum):
@@ -465,7 +466,8 @@ def run_planning_pipeline(
             mesh_exports={},
             report_pdf_path=None,
             output_dir=out_path,
-            status="GATE_REJECTED"
+            status="GATE_REJECTED",
+            missing_hazards=[],
         )
 
     # -------------------------------------------------------------
@@ -619,6 +621,30 @@ def run_planning_pipeline(
         (df_nv, "intercostal_nv_bundle", 0.5, 1.0, 1.0),  # clinical reviewer to confirm
     ]
 
+    # Required hazard coverage check (fail closed unless explicitly overridden)
+    required_hazards = [
+        ("colon", df_colon),
+        ("pleural_recess", df_pleura),
+        ("rib_bone", df_ribs),
+    ]
+    missing_hazards: List[str] = [name for name, df in required_hazards if df is None]
+    allow_missing_hazards = bool(cfg.get("allow_missing_hazards", False)) or bool(demo_mode)
+    anatomy_supported = True
+    if missing_hazards:
+        if allow_missing_hazards:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); proceeding because "
+                "allow_missing_hazards or demo_mode is enabled.",
+                ", ".join(missing_hazards),
+            )
+        else:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); failing closed with "
+                "NO_PLAN_UNSUPPORTED_ANATOMY.",
+                ", ".join(missing_hazards),
+            )
+            anatomy_supported = False
+
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
 
@@ -644,11 +670,8 @@ def run_planning_pipeline(
                 if df is not None
             ]
 
-            # Minimum effective clearance
-            if hazard_evals:
-                min_eff = min(h.effective_clearance_mm for h in hazard_evals)
-            else:
-                min_eff = 50.0
+            # Minimum effective clearance (fail closed to 0.0 when no hazards evaluated)
+            min_eff = min((h.effective_clearance_mm for h in hazard_evals), default=0.0)
 
             # Stone reachability
             reach_info = evaluate_access_stone_reach(
@@ -659,7 +682,9 @@ def run_planning_pipeline(
             )
 
             # Determine confidence tier
-            if pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
+            if missing_hazards and not allow_missing_hazards:
+                conf_tier = "LOW"
+            elif pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
                 conf_tier = "HIGH" if min_eff > 10.0 else "MODERATE"
             else:
                 conf_tier = "MODERATE" if min_eff > 10.0 else "LOW"
@@ -690,7 +715,7 @@ def run_planning_pipeline(
         instrument_profile=STANDARD_RIGID_NEPHROSCOPE,
         min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", 0.0),
         evidence_valid=quality_gate.passed,
-        anatomy_supported=True,
+        anatomy_supported=anatomy_supported,
         target_identifiable=(len(puncture_zones) > 0),
         uncertainty_exceeded=False
     )
@@ -910,5 +935,6 @@ def run_planning_pipeline(
         mesh_exports=mesh_exports,
         report_pdf_path=pdf_path,
         output_dir=out_path,
-        status=plan_exec_status
+        status=plan_exec_status,
+        missing_hazards=missing_hazards,
     )
