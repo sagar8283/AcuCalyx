@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 
 _EPHEMERAL_DEV_SECRET = secrets.token_bytes(32)
@@ -19,6 +20,13 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pydicom
 from pydicom.dataset import Dataset
+
+_PSEUDO_UID_ROOT = "1.2.826.0.1.3680043.9.7548"
+_PSEUDO_UID_PATTERN = re.compile(rf"{re.escape(_PSEUDO_UID_ROOT)}\.[0-9]+")
+
+
+class PHIGuardError(ValueError):
+    """Raised when PHI scrubbing violates spatial geometry integrity invariants."""
 
 
 class DeIdentificationAction(str, Enum):
@@ -39,11 +47,15 @@ class HMACPseudonymizer:
 
     def pseudonymize_id(self, original_id: str, prefix: str = "ACU") -> str:
         """Deterministically map a patient MRN/ID to a pseudonymous research ID."""
+        if re.fullmatch(rf"{re.escape(prefix)}-[0-9A-F]{{8}}", original_id):
+            return original_id
         digest = hmac.new(self.secret_key, original_id.encode("utf-8"), hashlib.sha256).hexdigest()
         return f"{prefix}-{digest[:8].upper()}"
 
-    def pseudonymize_uid(self, original_uid: str, root: str = "1.2.826.0.1.3680043.9.7548") -> str:
+    def pseudonymize_uid(self, original_uid: str, root: str = _PSEUDO_UID_ROOT) -> str:
         """Deterministically map a DICOM UID to an ISO-compliant pseudo-UID."""
+        if re.fullmatch(rf"{re.escape(root)}\.[0-9]+", original_uid):
+            return original_uid
         digest = hmac.new(self.secret_key, original_uid.encode("utf-8"), hashlib.sha256).hexdigest()
         # Convert first 12 hex chars to decimal int string
         decimal_suffix = str(int(digest[:12], 16))
@@ -71,7 +83,6 @@ class DeIdentificationProfile:
         (0x0008, 0x0060): "Modality",
         (0x0020, 0x0013): "InstanceNumber",
         (0x0020, 0x0030): "ImagePosition",
-        (0x0020, 0x0052): "FrameOfReferenceUID",
     }
 
     # Direct PHI tags to be sanitized per Annex E
@@ -81,16 +92,39 @@ class DeIdentificationProfile:
         (0x0010, 0x0030): DeIdentificationAction.Z,  # PatientBirthDate
         (0x0010, 0x0040): DeIdentificationAction.Z,  # PatientSex
         (0x0010, 0x1010): DeIdentificationAction.Z,  # PatientAge
+        (0x0008, 0x0020): DeIdentificationAction.Z,  # StudyDate
+        (0x0008, 0x0021): DeIdentificationAction.Z,  # SeriesDate
+        (0x0008, 0x0022): DeIdentificationAction.Z,  # AcquisitionDate
+        (0x0008, 0x0023): DeIdentificationAction.Z,  # ContentDate
+        (0x0008, 0x002A): DeIdentificationAction.Z,  # AcquisitionDateTime
+        (0x0008, 0x0030): DeIdentificationAction.Z,  # StudyTime
+        (0x0008, 0x0031): DeIdentificationAction.Z,  # SeriesTime
+        (0x0008, 0x0032): DeIdentificationAction.Z,  # AcquisitionTime
+        (0x0008, 0x0033): DeIdentificationAction.Z,  # ContentTime
+        (0x0010, 0x1000): DeIdentificationAction.X,  # OtherPatientIDs
+        (0x0010, 0x1001): DeIdentificationAction.X,  # OtherPatientNames
+        (0x0010, 0x1005): DeIdentificationAction.X,  # PatientBirthName
         (0x0010, 0x1040): DeIdentificationAction.X,  # PatientAddress
+        (0x0010, 0x1060): DeIdentificationAction.X,  # PatientMotherBirthName
+        (0x0010, 0x21B0): DeIdentificationAction.X,  # AdditionalPatientHistory
+        (0x0010, 0x4000): DeIdentificationAction.X,  # PatientComments
         (0x0008, 0x0080): DeIdentificationAction.X,  # InstitutionName
         (0x0008, 0x0081): DeIdentificationAction.X,  # InstitutionAddress
         (0x0008, 0x0090): DeIdentificationAction.X,  # ReferringPhysicianName
+        (0x0008, 0x1010): DeIdentificationAction.X,  # StationName
+        (0x0008, 0x1030): DeIdentificationAction.X,  # StudyDescription
+        (0x0008, 0x103E): DeIdentificationAction.X,  # SeriesDescription
+        (0x0008, 0x1040): DeIdentificationAction.X,  # InstitutionalDepartmentName
         (0x0008, 0x1048): DeIdentificationAction.X,  # PhysicianOfRecord
         (0x0008, 0x1050): DeIdentificationAction.X,  # PerformingPhysicianName
         (0x0008, 0x1070): DeIdentificationAction.X,  # OperatorsName
+        (0x0018, 0x1000): DeIdentificationAction.X,  # DeviceSerialNumber
+        (0x0020, 0x4000): DeIdentificationAction.X,  # ImageComments
+        (0x0032, 0x1032): DeIdentificationAction.X,  # RequestingPhysician
         (0x0008, 0x0050): DeIdentificationAction.D,  # AccessionNumber
         (0x0020, 0x000D): DeIdentificationAction.U,  # StudyInstanceUID
         (0x0020, 0x000E): DeIdentificationAction.U,  # SeriesInstanceUID
+        (0x0020, 0x0052): DeIdentificationAction.U,  # FrameOfReferenceUID
         (0x0008, 0x0018): DeIdentificationAction.U,  # SOPInstanceUID
     }
 
@@ -129,30 +163,87 @@ class PHIGuard:
             selected_key = _EPHEMERAL_DEV_SECRET
         self.pseudonymizer = HMACPseudonymizer(selected_key)
 
+    def _scrub_dataset(self, ds: Dataset) -> None:
+        """Recursively scrub PHI and private tags while leaving spatial geometry untouched."""
+        for tag_obj in list(ds.keys()):
+            if tag_obj.is_private:
+                del ds[tag_obj]
+                continue
+
+            elem = ds[tag_obj]
+            if elem.VR == "SQ" and elem.value:
+                for item in elem.value:
+                    self._scrub_dataset(item)
+                continue
+
+            tag = (tag_obj.group, tag_obj.element)
+            if tag in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS:
+                continue
+
+            action = DeIdentificationProfile.PHI_ACTION_MAP.get(tag)
+            if action is None:
+                continue
+
+            if action == DeIdentificationAction.X:
+                del ds[tag_obj]
+            elif action == DeIdentificationAction.Z:
+                elem.value = ""
+            elif action == DeIdentificationAction.D:
+                if tag == (0x0010, 0x0010):  # PatientName
+                    elem.value = "ANONYMIZED^PCNL"
+                elif tag == (0x0010, 0x0020):  # PatientID
+                    elem.value = self.pseudonymizer.pseudonymize_id(str(elem.value))
+                elif tag == (0x0008, 0x0050):  # AccessionNumber
+                    elem.value = self.pseudonymizer.pseudonymize_id(str(elem.value), prefix="ACC")
+            elif action == DeIdentificationAction.U:
+                elem.value = self.pseudonymizer.pseudonymize_uid(str(elem.value))
+
+    @staticmethod
+    def _normalize_spatial_value(val: Any) -> Any:
+        """Normalize pydicom MultiValue/sequence values for reliable equality checks."""
+        if isinstance(val, (list, tuple)):
+            return tuple(PHIGuard._normalize_spatial_value(v) for v in val)
+        return val
+
+    @classmethod
+    def _snapshot_spatial_tags(
+        cls, ds: Dataset, path: str = ""
+    ) -> Dict[Tuple[str, Tuple[int, int]], Any]:
+        """Recursively snapshot all MANDATORY_SPATIAL_TAGS keyed by (sequence_path, tag)."""
+        snapshot: Dict[Tuple[str, Tuple[int, int]], Any] = {}
+        for tag_obj in ds.keys():
+            elem = ds[tag_obj]
+            if elem.VR == "SQ" and elem.value:
+                seq_name = elem.keyword or str(tag_obj)
+                for idx, item in enumerate(elem.value):
+                    sub_path = f"{path}/{seq_name}[{idx}]" if path else f"{seq_name}[{idx}]"
+                    snapshot.update(cls._snapshot_spatial_tags(item, sub_path))
+                continue
+
+            tag = (tag_obj.group, tag_obj.element)
+            if tag in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS:
+                snapshot[(path, tag)] = cls._normalize_spatial_value(elem.value)
+        return snapshot
+
     def deidentify(self, ds: Dataset) -> Dataset:
         """Apply PS 3.15 Annex E profile to an in-memory pydicom Dataset."""
-        # Process PHI actions
-        for tag, action in DeIdentificationProfile.PHI_ACTION_MAP.items():
-            if tag in ds:
-                if action == DeIdentificationAction.X:
-                    del ds[tag]
-                elif action == DeIdentificationAction.Z:
-                    ds[tag].value = ""
-                elif action == DeIdentificationAction.D:
-                    if tag == (0x0010, 0x0010):  # PatientName
-                        ds[tag].value = "ANONYMIZED^PCNL"
-                    elif tag == (0x0010, 0x0020):  # PatientID
-                        ds[tag].value = self.pseudonymizer.pseudonymize_id(str(ds[tag].value))
-                    elif tag == (0x0008, 0x0050):  # AccessionNumber
-                        ds[tag].value = self.pseudonymizer.pseudonymize_id(str(ds[tag].value), prefix="ACC")
-                elif action == DeIdentificationAction.U:
-                    ds[tag].value = self.pseudonymizer.pseudonymize_uid(str(ds[tag].value))
+        spatial_before = self._snapshot_spatial_tags(ds)
+        self._scrub_dataset(ds)
+        spatial_after = self._snapshot_spatial_tags(ds)
 
-        # Explicitly verify mandatory spatial tags remain present and uncorrupted
-        for tag, name in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS.items():
-            if tag in ds:
-                # Retained intact
-                pass
+        for (path, tag), before_val in spatial_before.items():
+            if (path, tag) not in spatial_after:
+                loc = f"{path}." if path else ""
+                name = DeIdentificationProfile.MANDATORY_SPATIAL_TAGS[tag]
+                raise PHIGuardError(
+                    f"Mandatory spatial tag {loc}{name} {tag} was removed during de-identification."
+                )
+            if spatial_after[(path, tag)] != before_val:
+                loc = f"{path}." if path else ""
+                name = DeIdentificationProfile.MANDATORY_SPATIAL_TAGS[tag]
+                raise PHIGuardError(
+                    f"Mandatory spatial tag {loc}{name} {tag} was modified during de-identification."
+                )
 
         # Tag de-identification header (max 64 chars for VR LO)
         ds.PatientIdentityRemoved = "YES"
@@ -160,27 +251,63 @@ class PHIGuard:
 
         return ds
 
+    def _verify_dataset_compliance(
+        self, ds: Dataset, violations: List[str], path: str = ""
+    ) -> None:
+        """Recursively verify PS 3.15 compliance across top-level and nested sequences."""
+        prefix = f"{path}: " if path else ""
+        for tag_obj in ds.keys():
+            if tag_obj.is_private:
+                violations.append(f"{prefix}Private tag {tag_obj} still present.")
+                continue
+
+            elem = ds[tag_obj]
+            if elem.VR == "SQ" and elem.value:
+                seq_name = elem.keyword or str(tag_obj)
+                for idx, item in enumerate(elem.value):
+                    sub_path = f"{path}/{seq_name}[{idx}]" if path else f"{seq_name}[{idx}]"
+                    self._verify_dataset_compliance(item, violations, sub_path)
+                continue
+
+            tag = (tag_obj.group, tag_obj.element)
+            if tag in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS:
+                val = elem.value
+                if val is None or val == "" or (isinstance(val, (list, tuple)) and len(val) == 0):
+                    violations.append(f"{prefix}Mandatory spatial tag {tag} was blanked or corrupted.")
+                continue
+
+            action = DeIdentificationProfile.PHI_ACTION_MAP.get(tag)
+            if action is None:
+                continue
+
+            if action == DeIdentificationAction.X:
+                violations.append(f"{prefix}Forbidden PHI tag {elem.keyword or tag} {tag} still present.")
+            elif action == DeIdentificationAction.Z:
+                if elem.value not in (None, ""):
+                    violations.append(
+                        f"{prefix}Zeroed PHI tag {elem.keyword or tag} {tag} is non-empty: '{elem.value}'."
+                    )
+            elif action == DeIdentificationAction.D:
+                val = str(elem.value)
+                if tag == (0x0010, 0x0010):  # PatientName
+                    if val != "ANONYMIZED^PCNL" and not val.startswith("ACU-"):
+                        violations.append(f"{prefix}Unsanitized PatientName: '{val}'.")
+                elif tag == (0x0010, 0x0020):  # PatientID
+                    if not val.startswith("ACU-"):
+                        violations.append(f"{prefix}Unsanitized PatientID: '{val}'.")
+                elif tag == (0x0008, 0x0050):  # AccessionNumber
+                    if not val.startswith("ACC-"):
+                        violations.append(f"{prefix}Unsanitized AccessionNumber: '{val}'.")
+            elif action == DeIdentificationAction.U:
+                val = str(elem.value)
+                if not _PSEUDO_UID_PATTERN.fullmatch(val):
+                    violations.append(
+                        f"{prefix}Unsanitized UID {elem.keyword or tag} {tag}: '{val}'."
+                    )
+
     def verify_compliance(self, ds: Dataset) -> Tuple[bool, List[str]]:
         """Verify that direct PHI tags have been scrubbed and spatial tags preserved."""
         violations: List[str] = []
-
-        # Check for unscrubbed direct identifiers
-        if (0x0010, 0x0010) in ds:
-            val = str(ds[0x0010, 0x0010].value)
-            if val != "ANONYMIZED^PCNL" and not val.startswith("ACU-"):
-                violations.append(f"Unsanitized PatientName: '{val}'")
-
-        if (0x0010, 0x1040) in ds:
-            violations.append("PatientAddress tag (0010,1040) still present.")
-
-        if (0x0008, 0x0080) in ds:
-            violations.append("InstitutionName tag (0008,0080) still present.")
-
-        # Check that spatial tags were not accidentally destroyed
-        essential_spatial = [(0x0028, 0x0030), (0x0020, 0x0032), (0x0020, 0x0037)]
-        for tag in essential_spatial:
-            if tag in ds and (ds[tag].value is None or ds[tag].value == ""):
-                violations.append(f"Mandatory spatial tag {tag} was blanked or corrupted.")
-
+        self._verify_dataset_compliance(ds, violations)
         is_compliant = len(violations) == 0
         return is_compliant, violations
