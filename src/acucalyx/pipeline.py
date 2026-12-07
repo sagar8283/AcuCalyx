@@ -16,7 +16,7 @@ Coordinates all modules from clinical CT ingestion through to:
 - Cryptographic SHA-256 provenance tracking
 """
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from enum import Enum
 import json
 import logging
@@ -88,6 +88,7 @@ class PlanningPipelineResult:
     report_pdf_path: Optional[Path]
     output_dir: Path
     status: str  # 'SUCCESS', 'GATE_REJECTED', 'PARTIAL'
+    missing_hazards: List[str] = field(default_factory=list)
 
 
 class SegmentationMethod(str, Enum):
@@ -465,7 +466,8 @@ def run_planning_pipeline(
             mesh_exports={},
             report_pdf_path=None,
             output_dir=out_path,
-            status="GATE_REJECTED"
+            status="GATE_REJECTED",
+            missing_hazards=[],
         )
 
     # -------------------------------------------------------------
@@ -522,6 +524,8 @@ def run_planning_pipeline(
     nv_mask = anatomy_masks.get_mask(
         OrganLabel.INTERCOSTAL_NV_BUNDLE_LEFT if side == "left" else OrganLabel.INTERCOSTAL_NV_BUNDLE_RIGHT
     )
+    liver_mask = anatomy_masks.get_mask(OrganLabel.LIVER)
+    spleen_mask = anatomy_masks.get_mask(OrganLabel.SPLEEN)
 
     # -------------------------------------------------------------
     # Step 3: Stone Detection, Volumetry, & Attenuation
@@ -552,7 +556,11 @@ def run_planning_pipeline(
     # Step 4: Collecting System Visibility Gate
     # -------------------------------------------------------------
     logger.info("Evaluating pelvicalyceal system visibility...")
-    is_contrast = bool(cfg.get("is_contrast_enhanced", False))
+    is_contrast = (
+        quality_gate.is_contrast_enhanced
+        if (quality_gate is not None and quality_gate.is_contrast_enhanced is not None)
+        else bool(cfg.get("is_contrast_enhanced", False))
+    )
     pcs_result = classify_collecting_system_visibility(
         ct_volume_hu=volume_hu,
         kidney_mask=kidney_mask,
@@ -602,6 +610,44 @@ def run_planning_pipeline(
     df_colon = DistanceField(colon_mask, spatial) if (colon_mask is not None and np.any(colon_mask)) else None
     df_pleura = DistanceField(pleura_mask, spatial) if (pleura_mask is not None and np.any(pleura_mask)) else None
     df_ribs = DistanceField(ribs_mask, spatial) if (ribs_mask is not None and np.any(ribs_mask)) else None
+    df_liver = DistanceField(liver_mask, spatial) if (liver_mask is not None and np.any(liver_mask)) else None
+    df_spleen = DistanceField(spleen_mask, spatial) if (spleen_mask is not None and np.any(spleen_mask)) else None
+    df_nv = DistanceField(nv_mask, spatial) if (nv_mask is not None and np.any(nv_mask)) else None
+
+    # Uncertainty terms (mm): (distance_field, hazard_name, geometry, segmentation, position).
+    # Newly added liver, spleen, and intercostal_nv_bundle terms: clinical reviewer to confirm.
+    hazard_specs = [
+        (df_colon, "colon", 1.0, 1.5, 2.5),
+        (df_pleura, "pleural_recess", 1.0, 2.0, 3.0),
+        (df_ribs, "rib_bone", 0.5, 0.5, 1.0),
+        (df_liver, "liver", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_spleen, "spleen", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_nv, "intercostal_nv_bundle", 0.5, 1.0, 1.0),  # clinical reviewer to confirm
+    ]
+
+    # Required hazard coverage check (fail closed unless explicitly overridden)
+    required_hazards = [
+        ("colon", df_colon),
+        ("pleural_recess", df_pleura),
+        ("rib_bone", df_ribs),
+    ]
+    missing_hazards: List[str] = [name for name, df in required_hazards if df is None]
+    allow_missing_hazards = bool(cfg.get("allow_missing_hazards", False)) or bool(demo_mode)
+    anatomy_supported = True
+    if missing_hazards:
+        if allow_missing_hazards:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); proceeding because "
+                "allow_missing_hazards or demo_mode is enabled.",
+                ", ".join(missing_hazards),
+            )
+        else:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); failing closed with "
+                "NO_PLAN_UNSUPPORTED_ANATOMY.",
+                ", ".join(missing_hazards),
+            )
+            anatomy_supported = False
 
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
@@ -616,40 +662,20 @@ def run_planning_pipeline(
             is_coax, angle_dev = zone.is_trajectory_coaxial(traj.unit_direction)
 
             # Evaluate clearances
-            hazard_evals: List[HazardClearanceResult] = []
-            if df_colon is not None:
-                h_col = df_colon.evaluate_trajectory_clearance(
+            hazard_evals: List[HazardClearanceResult] = [
+                df.evaluate_trajectory_clearance(
                     trajectory=traj,
-                    hazard_name="colon",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=1.5,
-                    uncertainty_position=2.5
+                    hazard_name=h_name,
+                    uncertainty_geometry=u_geom,
+                    uncertainty_segmentation=u_seg,
+                    uncertainty_position=u_pos,
                 )
-                hazard_evals.append(h_col)
-            if df_pleura is not None:
-                h_pl = df_pleura.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="pleural_recess",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=2.0,
-                    uncertainty_position=3.0
-                )
-                hazard_evals.append(h_pl)
-            if df_ribs is not None:
-                h_rib = df_ribs.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="rib_bone",
-                    uncertainty_geometry=0.5,
-                    uncertainty_segmentation=0.5,
-                    uncertainty_position=1.0
-                )
-                hazard_evals.append(h_rib)
+                for df, h_name, u_geom, u_seg, u_pos in hazard_specs
+                if df is not None
+            ]
 
-            # Minimum effective clearance
-            if hazard_evals:
-                min_eff = min(h.effective_clearance_mm for h in hazard_evals)
-            else:
-                min_eff = 50.0
+            # Minimum effective clearance (fail closed to 0.0 when no hazards evaluated)
+            min_eff = min((h.effective_clearance_mm for h in hazard_evals), default=0.0)
 
             # Stone reachability
             reach_info = evaluate_access_stone_reach(
@@ -660,7 +686,9 @@ def run_planning_pipeline(
             )
 
             # Determine confidence tier
-            if pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
+            if missing_hazards and not allow_missing_hazards:
+                conf_tier = "LOW"
+            elif pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
                 conf_tier = "HIGH" if min_eff > 10.0 else "MODERATE"
             else:
                 conf_tier = "MODERATE" if min_eff > 10.0 else "LOW"
@@ -691,7 +719,7 @@ def run_planning_pipeline(
         instrument_profile=STANDARD_RIGID_NEPHROSCOPE,
         min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", 0.0),
         evidence_valid=quality_gate.passed,
-        anatomy_supported=True,
+        anatomy_supported=anatomy_supported,
         target_identifiable=(len(puncture_zones) > 0),
         uncertainty_exceeded=False
     )
@@ -911,5 +939,6 @@ def run_planning_pipeline(
         mesh_exports=mesh_exports,
         report_pdf_path=pdf_path,
         output_dir=out_path,
-        status=plan_exec_status
+        status=plan_exec_status,
+        missing_hazards=missing_hazards,
     )
