@@ -58,7 +58,8 @@ from acucalyx.planning.scope_model import STANDARD_RIGID_NEPHROSCOPE, FLEXIBLE_C
 from acucalyx.planning.stone_reach import evaluate_access_stone_reach
 from acucalyx.planning.pareto_optimizer import (
     CandidateTrajectory, extract_pareto_frontier,
-    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult
+    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult,
+    DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
 )
 from acucalyx.uncertainty.monte_carlo import (
     run_monte_carlo_clearance_analysis, MonteCarloRiskAssessment
@@ -717,7 +718,7 @@ def run_planning_pipeline(
     eval_result = optimize_pcnl_access_candidates(
         candidates=candidates,
         instrument_profile=STANDARD_RIGID_NEPHROSCOPE,
-        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", 0.0),
+        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", DEFAULT_MIN_CLEARANCE_THRESHOLD_MM),
         evidence_valid=quality_gate.passed,
         anatomy_supported=anatomy_supported,
         target_identifiable=(len(puncture_zones) > 0),
