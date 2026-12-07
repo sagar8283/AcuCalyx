@@ -522,6 +522,8 @@ def run_planning_pipeline(
     nv_mask = anatomy_masks.get_mask(
         OrganLabel.INTERCOSTAL_NV_BUNDLE_LEFT if side == "left" else OrganLabel.INTERCOSTAL_NV_BUNDLE_RIGHT
     )
+    liver_mask = anatomy_masks.get_mask(OrganLabel.LIVER)
+    spleen_mask = anatomy_masks.get_mask(OrganLabel.SPLEEN)
 
     # -------------------------------------------------------------
     # Step 3: Stone Detection, Volumetry, & Attenuation
@@ -602,6 +604,20 @@ def run_planning_pipeline(
     df_colon = DistanceField(colon_mask, spatial) if (colon_mask is not None and np.any(colon_mask)) else None
     df_pleura = DistanceField(pleura_mask, spatial) if (pleura_mask is not None and np.any(pleura_mask)) else None
     df_ribs = DistanceField(ribs_mask, spatial) if (ribs_mask is not None and np.any(ribs_mask)) else None
+    df_liver = DistanceField(liver_mask, spatial) if (liver_mask is not None and np.any(liver_mask)) else None
+    df_spleen = DistanceField(spleen_mask, spatial) if (spleen_mask is not None and np.any(spleen_mask)) else None
+    df_nv = DistanceField(nv_mask, spatial) if (nv_mask is not None and np.any(nv_mask)) else None
+
+    # Uncertainty terms (mm): (distance_field, hazard_name, geometry, segmentation, position).
+    # Newly added liver, spleen, and intercostal_nv_bundle terms: clinical reviewer to confirm.
+    hazard_specs = [
+        (df_colon, "colon", 1.0, 1.5, 2.5),
+        (df_pleura, "pleural_recess", 1.0, 2.0, 3.0),
+        (df_ribs, "rib_bone", 0.5, 0.5, 1.0),
+        (df_liver, "liver", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_spleen, "spleen", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_nv, "intercostal_nv_bundle", 0.5, 1.0, 1.0),  # clinical reviewer to confirm
+    ]
 
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
@@ -616,34 +632,17 @@ def run_planning_pipeline(
             is_coax, angle_dev = zone.is_trajectory_coaxial(traj.unit_direction)
 
             # Evaluate clearances
-            hazard_evals: List[HazardClearanceResult] = []
-            if df_colon is not None:
-                h_col = df_colon.evaluate_trajectory_clearance(
+            hazard_evals: List[HazardClearanceResult] = [
+                df.evaluate_trajectory_clearance(
                     trajectory=traj,
-                    hazard_name="colon",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=1.5,
-                    uncertainty_position=2.5
+                    hazard_name=h_name,
+                    uncertainty_geometry=u_geom,
+                    uncertainty_segmentation=u_seg,
+                    uncertainty_position=u_pos,
                 )
-                hazard_evals.append(h_col)
-            if df_pleura is not None:
-                h_pl = df_pleura.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="pleural_recess",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=2.0,
-                    uncertainty_position=3.0
-                )
-                hazard_evals.append(h_pl)
-            if df_ribs is not None:
-                h_rib = df_ribs.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="rib_bone",
-                    uncertainty_geometry=0.5,
-                    uncertainty_segmentation=0.5,
-                    uncertainty_position=1.0
-                )
-                hazard_evals.append(h_rib)
+                for df, h_name, u_geom, u_seg, u_pos in hazard_specs
+                if df is not None
+            ]
 
             # Minimum effective clearance
             if hazard_evals:
