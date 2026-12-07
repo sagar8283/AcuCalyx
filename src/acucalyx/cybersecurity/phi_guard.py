@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 
 _EPHEMERAL_DEV_SECRET = secrets.token_bytes(32)
@@ -19,6 +20,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pydicom
 from pydicom.dataset import Dataset
+
+_PSEUDO_UID_ROOT = "1.2.826.0.1.3680043.9.7548"
 
 
 class DeIdentificationAction(str, Enum):
@@ -39,11 +42,15 @@ class HMACPseudonymizer:
 
     def pseudonymize_id(self, original_id: str, prefix: str = "ACU") -> str:
         """Deterministically map a patient MRN/ID to a pseudonymous research ID."""
+        if re.fullmatch(rf"{re.escape(prefix)}-[0-9A-F]{{8}}", original_id):
+            return original_id
         digest = hmac.new(self.secret_key, original_id.encode("utf-8"), hashlib.sha256).hexdigest()
         return f"{prefix}-{digest[:8].upper()}"
 
-    def pseudonymize_uid(self, original_uid: str, root: str = "1.2.826.0.1.3680043.9.7548") -> str:
+    def pseudonymize_uid(self, original_uid: str, root: str = _PSEUDO_UID_ROOT) -> str:
         """Deterministically map a DICOM UID to an ISO-compliant pseudo-UID."""
+        if original_uid.startswith(f"{root}."):
+            return original_uid
         digest = hmac.new(self.secret_key, original_uid.encode("utf-8"), hashlib.sha256).hexdigest()
         # Convert first 12 hex chars to decimal int string
         decimal_suffix = str(int(digest[:12], 16))
@@ -71,7 +78,6 @@ class DeIdentificationProfile:
         (0x0008, 0x0060): "Modality",
         (0x0020, 0x0013): "InstanceNumber",
         (0x0020, 0x0030): "ImagePosition",
-        (0x0020, 0x0052): "FrameOfReferenceUID",
     }
 
     # Direct PHI tags to be sanitized per Annex E
@@ -81,16 +87,39 @@ class DeIdentificationProfile:
         (0x0010, 0x0030): DeIdentificationAction.Z,  # PatientBirthDate
         (0x0010, 0x0040): DeIdentificationAction.Z,  # PatientSex
         (0x0010, 0x1010): DeIdentificationAction.Z,  # PatientAge
+        (0x0008, 0x0020): DeIdentificationAction.Z,  # StudyDate
+        (0x0008, 0x0021): DeIdentificationAction.Z,  # SeriesDate
+        (0x0008, 0x0022): DeIdentificationAction.Z,  # AcquisitionDate
+        (0x0008, 0x0023): DeIdentificationAction.Z,  # ContentDate
+        (0x0008, 0x002A): DeIdentificationAction.Z,  # AcquisitionDateTime
+        (0x0008, 0x0030): DeIdentificationAction.Z,  # StudyTime
+        (0x0008, 0x0031): DeIdentificationAction.Z,  # SeriesTime
+        (0x0008, 0x0032): DeIdentificationAction.Z,  # AcquisitionTime
+        (0x0008, 0x0033): DeIdentificationAction.Z,  # ContentTime
+        (0x0010, 0x1000): DeIdentificationAction.X,  # OtherPatientIDs
+        (0x0010, 0x1001): DeIdentificationAction.X,  # OtherPatientNames
+        (0x0010, 0x1005): DeIdentificationAction.X,  # PatientBirthName
         (0x0010, 0x1040): DeIdentificationAction.X,  # PatientAddress
+        (0x0010, 0x1060): DeIdentificationAction.X,  # PatientMotherBirthName
+        (0x0010, 0x21B0): DeIdentificationAction.X,  # AdditionalPatientHistory
+        (0x0010, 0x4000): DeIdentificationAction.X,  # PatientComments
         (0x0008, 0x0080): DeIdentificationAction.X,  # InstitutionName
         (0x0008, 0x0081): DeIdentificationAction.X,  # InstitutionAddress
         (0x0008, 0x0090): DeIdentificationAction.X,  # ReferringPhysicianName
+        (0x0008, 0x1010): DeIdentificationAction.X,  # StationName
+        (0x0008, 0x1030): DeIdentificationAction.X,  # StudyDescription
+        (0x0008, 0x103E): DeIdentificationAction.X,  # SeriesDescription
+        (0x0008, 0x1040): DeIdentificationAction.X,  # InstitutionalDepartmentName
         (0x0008, 0x1048): DeIdentificationAction.X,  # PhysicianOfRecord
         (0x0008, 0x1050): DeIdentificationAction.X,  # PerformingPhysicianName
         (0x0008, 0x1070): DeIdentificationAction.X,  # OperatorsName
+        (0x0018, 0x1000): DeIdentificationAction.X,  # DeviceSerialNumber
+        (0x0020, 0x4000): DeIdentificationAction.X,  # ImageComments
+        (0x0032, 0x1032): DeIdentificationAction.X,  # RequestingPhysician
         (0x0008, 0x0050): DeIdentificationAction.D,  # AccessionNumber
         (0x0020, 0x000D): DeIdentificationAction.U,  # StudyInstanceUID
         (0x0020, 0x000E): DeIdentificationAction.U,  # SeriesInstanceUID
+        (0x0020, 0x0052): DeIdentificationAction.U,  # FrameOfReferenceUID
         (0x0008, 0x0018): DeIdentificationAction.U,  # SOPInstanceUID
     }
 
@@ -131,22 +160,32 @@ class PHIGuard:
 
     def deidentify(self, ds: Dataset) -> Dataset:
         """Apply PS 3.15 Annex E profile to an in-memory pydicom Dataset."""
-        # Process PHI actions
-        for tag, action in DeIdentificationProfile.PHI_ACTION_MAP.items():
-            if tag in ds:
-                if action == DeIdentificationAction.X:
-                    del ds[tag]
-                elif action == DeIdentificationAction.Z:
-                    ds[tag].value = ""
-                elif action == DeIdentificationAction.D:
-                    if tag == (0x0010, 0x0010):  # PatientName
-                        ds[tag].value = "ANONYMIZED^PCNL"
-                    elif tag == (0x0010, 0x0020):  # PatientID
-                        ds[tag].value = self.pseudonymizer.pseudonymize_id(str(ds[tag].value))
-                    elif tag == (0x0008, 0x0050):  # AccessionNumber
-                        ds[tag].value = self.pseudonymizer.pseudonymize_id(str(ds[tag].value), prefix="ACC")
-                elif action == DeIdentificationAction.U:
-                    ds[tag].value = self.pseudonymizer.pseudonymize_uid(str(ds[tag].value))
+        for tag_obj in list(ds.keys()):
+            if tag_obj.is_private:
+                del ds[tag_obj]
+                continue
+
+            tag = (tag_obj.group, tag_obj.element)
+            if tag in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS:
+                continue
+
+            action = DeIdentificationProfile.PHI_ACTION_MAP.get(tag)
+            if action is None:
+                continue
+
+            if action == DeIdentificationAction.X:
+                del ds[tag_obj]
+            elif action == DeIdentificationAction.Z:
+                ds[tag_obj].value = ""
+            elif action == DeIdentificationAction.D:
+                if tag == (0x0010, 0x0010):  # PatientName
+                    ds[tag_obj].value = "ANONYMIZED^PCNL"
+                elif tag == (0x0010, 0x0020):  # PatientID
+                    ds[tag_obj].value = self.pseudonymizer.pseudonymize_id(str(ds[tag_obj].value))
+                elif tag == (0x0008, 0x0050):  # AccessionNumber
+                    ds[tag_obj].value = self.pseudonymizer.pseudonymize_id(str(ds[tag_obj].value), prefix="ACC")
+            elif action == DeIdentificationAction.U:
+                ds[tag_obj].value = self.pseudonymizer.pseudonymize_uid(str(ds[tag_obj].value))
 
         # Explicitly verify mandatory spatial tags remain present and uncorrupted
         for tag, name in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS.items():
