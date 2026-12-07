@@ -18,6 +18,7 @@ Coordinates all modules from clinical CT ingestion through to:
 
 from dataclasses import dataclass, asdict, field
 from enum import Enum
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -58,7 +59,8 @@ from acucalyx.planning.scope_model import STANDARD_RIGID_NEPHROSCOPE, FLEXIBLE_C
 from acucalyx.planning.stone_reach import evaluate_access_stone_reach
 from acucalyx.planning.pareto_optimizer import (
     CandidateTrajectory, extract_pareto_frontier,
-    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult
+    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult,
+    DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
 )
 from acucalyx.uncertainty.monte_carlo import (
     run_monte_carlo_clearance_analysis, MonteCarloRiskAssessment
@@ -70,6 +72,16 @@ from acucalyx.fluoroscopy.projection_simulator import (
 from acucalyx.reports.planning_report import generate_preoperative_planning_pdf
 
 logger = logging.getLogger("acucalyx.pipeline")
+
+# Maximum allowable Monte Carlo collision probability per hazard.
+# Clinical reviewer to confirm threshold.
+DEFAULT_MAX_COLLISION_PROBABILITY = 0.05
+
+
+def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
+    """Derives an independent deterministic 64-bit RNG seed per (candidate, hazard)."""
+    digest = hashlib.sha256(f"{base_seed}:{candidate_id}:{hazard_name}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
 
 
 @dataclass
@@ -89,6 +101,7 @@ class PlanningPipelineResult:
     output_dir: Path
     status: str  # 'SUCCESS', 'GATE_REJECTED', 'PARTIAL'
     missing_hazards: List[str] = field(default_factory=list)
+    excluded_for_uncertainty: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class SegmentationMethod(str, Enum):
@@ -468,6 +481,7 @@ def run_planning_pipeline(
             output_dir=out_path,
             status="GATE_REJECTED",
             missing_hazards=[],
+            excluded_for_uncertainty=[],
         )
 
     # -------------------------------------------------------------
@@ -649,6 +663,37 @@ def run_planning_pipeline(
             )
             anatomy_supported = False
 
+    # Provenance-based anatomy support check (fail closed on heuristic fallback or missing provenance)
+    required_prov_labels = [
+        (OrganLabel.KIDNEY_LEFT if side.lower() == "left" else OrganLabel.KIDNEY_RIGHT).value,
+        OrganLabel.COLON.value,
+    ]
+    rib_prov_labels = (
+        [OrganLabel.RIB_LEFT_11.value, OrganLabel.RIB_LEFT_12.value]
+        if side.lower() == "left"
+        else [OrganLabel.RIB_RIGHT_11.value, OrganLabel.RIB_RIGHT_12.value]
+    )
+    has_missing_prov = any(
+        lbl not in anatomy_masks.provenance for lbl in required_prov_labels
+    ) or not any(lbl in anatomy_masks.provenance for lbl in rib_prov_labels)
+    has_heuristic_prov = any(
+        p.segmentation_status == "HEURISTIC_FALLBACK"
+        for p in anatomy_masks.provenance.values()
+    )
+    allow_heuristic_anatomy = bool(cfg.get("allow_heuristic_anatomy", False)) or bool(demo_mode)
+    if has_missing_prov or has_heuristic_prov:
+        if allow_heuristic_anatomy:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "proceeding because allow_heuristic_anatomy or demo_mode is enabled."
+            )
+        else:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "failing closed with NO_PLAN_UNSUPPORTED_ANATOMY."
+            )
+            anatomy_supported = False
+
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
 
@@ -717,7 +762,7 @@ def run_planning_pipeline(
     eval_result = optimize_pcnl_access_candidates(
         candidates=candidates,
         instrument_profile=STANDARD_RIGID_NEPHROSCOPE,
-        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", 0.0),
+        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", DEFAULT_MIN_CLEARANCE_THRESHOLD_MM),
         evidence_valid=quality_gate.passed,
         anatomy_supported=anatomy_supported,
         target_identifiable=(len(puncture_zones) > 0),
@@ -747,6 +792,7 @@ def run_planning_pipeline(
     logger.info("Running Monte Carlo stochastic perturbation tests...")
     monte_carlo_assessments: Dict[str, List[MonteCarloRiskAssessment]] = {}
     mc_iterations = cfg.get("monte_carlo_samples", 200)
+    base_seed = int(cfg.get("random_seed", 42))
 
     for cand in top_candidates:
         cand_assessments: List[MonteCarloRiskAssessment] = []
@@ -757,7 +803,7 @@ def run_planning_pipeline(
                 distance_field=df_colon,
                 hazard_name="colon",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "colon"),
             )
             cand_assessments.append(mc_col)
         if df_pleura is not None:
@@ -766,10 +812,45 @@ def run_planning_pipeline(
                 distance_field=df_pleura,
                 hazard_name="pleural_recess",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "pleural_recess"),
             )
             cand_assessments.append(mc_pl)
         monte_carlo_assessments[cand.candidate_id] = cand_assessments
+
+    # Post-Monte Carlo uncertainty gate: exclude survivors exceeding max collision probability
+    max_collision_prob = float(cfg.get("max_collision_probability", DEFAULT_MAX_COLLISION_PROBABILITY))
+    excluded_for_uncertainty: List[Dict[str, Any]] = []
+    if top_candidates:
+        surviving_after_mc: List[CandidateTrajectory] = []
+        for cand in top_candidates:
+            cand_mc = monte_carlo_assessments.get(cand.candidate_id, [])
+            exceeding = [a for a in cand_mc if a.collision_probability > max_collision_prob]
+            if exceeding:
+                worst = max(exceeding, key=lambda a: a.collision_probability)
+                excluded_for_uncertainty.append({
+                    "candidate_id": cand.candidate_id,
+                    "hazard_name": worst.hazard_name,
+                    "collision_probability": float(worst.collision_probability),
+                    "max_collision_probability": max_collision_prob,
+                    "reason": (
+                        f"Monte Carlo collision probability {worst.collision_probability:.4f} for "
+                        f"{worst.hazard_name} exceeds limit {max_collision_prob:.4f}"
+                    ),
+                })
+            else:
+                surviving_after_mc.append(cand)
+
+        if not surviving_after_mc:
+            logger.warning(
+                "Uncertainty gate excluded all %d Pareto survivor(s) (max_collision_probability=%.4f); "
+                "halting with NO_PLAN_UNCERTAINTY_EXCEEDED.",
+                len(top_candidates),
+                max_collision_prob,
+            )
+            plan_exec_status = PlanStatus.NO_PLAN_UNCERTAINTY_EXCEEDED.value
+            top_candidates = []
+        else:
+            top_candidates = surviving_after_mc
 
     # -------------------------------------------------------------
     # Step 9: Virtual Fluoroscopy Projection Simulation
@@ -925,6 +1006,17 @@ def run_planning_pipeline(
     with open(out_path / "uncertainty.json", "w") as f:
         json.dump(unc_data, f, indent=2)
 
+    with open(out_path / "uncertainty_exclusions.json", "w") as f:
+        json.dump(
+            {
+                "status": plan_exec_status,
+                "max_collision_probability": max_collision_prob,
+                "excluded_for_uncertainty": excluded_for_uncertainty,
+            },
+            f,
+            indent=2,
+        )
+
     logger.info(f"Pipeline successfully completed for case {case_id} -> {out_path}")
     return PlanningPipelineResult(
         case_id=case_id,
@@ -941,4 +1033,5 @@ def run_planning_pipeline(
         output_dir=out_path,
         status=plan_exec_status,
         missing_hazards=missing_hazards,
+        excluded_for_uncertainty=excluded_for_uncertainty,
     )

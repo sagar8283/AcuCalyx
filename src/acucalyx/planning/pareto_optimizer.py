@@ -17,6 +17,10 @@ from acucalyx.geometry.transforms import LineSegment3D
 from acucalyx.geometry.distance_fields import HazardClearanceResult
 from acucalyx.planning.scope_model import InstrumentProfile, STANDARD_RIGID_NEPHROSCOPE
 
+# Default Tier-1 minimum effective clearance threshold (mm).
+# Clinical reviewer to confirm whether a positive safety margin (> 0.0 mm) is required.
+DEFAULT_MIN_CLEARANCE_THRESHOLD_MM = 0.0
+
 
 class PlanStatus(str, Enum):
     """Fail-safe planning status state machine."""
@@ -179,10 +183,56 @@ def extract_pareto_frontier(
     return updated
 
 
+def hard_gate_violations(
+    candidate: CandidateTrajectory,
+    instrument: Optional[InstrumentProfile] = None,
+    min_clearance_threshold_mm: float = DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
+) -> List[str]:
+    """
+    Returns Tier-1 hard clinical safety constraint violations for a candidate trajectory.
+    Exact zero clearance (<= threshold) is treated as unsafe.
+    """
+    inst = instrument or STANDARD_RIGID_NEPHROSCOPE
+    violations: List[str] = []
+
+    if candidate.min_effective_clearance_mm <= min_clearance_threshold_mm:
+        violations.append(
+            f"Critical hazard clearance {candidate.min_effective_clearance_mm:.1f} mm "
+            f"at or below threshold {min_clearance_threshold_mm:.1f} mm"
+        )
+    if candidate.tract_length_mm > inst.working_length_mm:
+        violations.append(
+            f"Tract length {candidate.tract_length_mm:.1f} mm exceeds instrument "
+            f"working length {inst.working_length_mm:.1f} mm"
+        )
+    if candidate.required_scope_deflection_deg > inst.max_deflection_deg:
+        violations.append(
+            f"Required deflection {candidate.required_scope_deflection_deg:.1f}° "
+            f"exceeds instrument limit {inst.max_deflection_deg:.1f}°"
+        )
+
+    return violations
+
+
+def is_candidate_safe(
+    candidate: CandidateTrajectory,
+    instrument: Optional[InstrumentProfile] = None,
+    min_clearance_threshold_mm: float = DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
+) -> bool:
+    """Returns True iff the candidate passes all Tier-1 hard safety constraints."""
+    return len(
+        hard_gate_violations(
+            candidate,
+            instrument=instrument,
+            min_clearance_threshold_mm=min_clearance_threshold_mm,
+        )
+    ) == 0
+
+
 def optimize_pcnl_access_candidates(
     candidates: List[CandidateTrajectory],
     instrument_profile: Optional[InstrumentProfile] = None,
-    min_clearance_threshold_mm: float = 0.0,
+    min_clearance_threshold_mm: float = DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
     evidence_valid: bool = True,
     anatomy_supported: bool = True,
     target_identifiable: bool = True,
@@ -242,19 +292,12 @@ def optimize_pcnl_access_candidates(
     rejected: List[CandidateTrajectory] = []
 
     for c in candidates:
-        violation_reason = None
-
-        # Check 1: Critical hazard intersection with conservative envelope
-        if c.min_effective_clearance_mm < min_clearance_threshold_mm:
-            violation_reason = f"Critical hazard clearance {c.min_effective_clearance_mm:.1f} mm below threshold {min_clearance_threshold_mm:.1f} mm"
-        
-        # Check 2: Instrument working length exceeded
-        elif c.tract_length_mm > inst.working_length_mm:
-            violation_reason = f"Tract length {c.tract_length_mm:.1f} mm exceeds instrument working length {inst.working_length_mm:.1f} mm"
-
-        # Check 3: Instrument mechanical torque exceeded
-        elif c.required_scope_deflection_deg > inst.max_deflection_deg:
-            violation_reason = f"Required deflection {c.required_scope_deflection_deg:.1f}° exceeds instrument limit {inst.max_deflection_deg:.1f}°"
+        violations = hard_gate_violations(
+            c,
+            instrument=inst,
+            min_clearance_threshold_mm=min_clearance_threshold_mm,
+        )
+        violation_reason = violations[0] if violations else None
 
         if violation_reason is not None:
             updated_c = CandidateTrajectory(
