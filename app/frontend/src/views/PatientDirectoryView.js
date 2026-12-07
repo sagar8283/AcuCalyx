@@ -60,22 +60,23 @@ export class PatientDirectoryView {
     grid.innerHTML = filtered.map((c, idx) => {
       const isSelected = caseService.currentCaseId === c.case_id;
       const side = (c.target_side || 'left').toUpperCase();
-      const ptId = c.patient_id || `PT-${7800 + idx}`;
-      const age = c.patient_age || (48 + (idx * 4) % 25);
-      const sex = c.patient_sex || (idx % 2 === 0 ? 'M' : 'F');
+      const ptId = c.patient_id || c.case_id;
+      const demoText = (c.patient_age != null && c.patient_sex)
+        ? `${c.patient_age}y / ${c.patient_sex}`
+        : (c.patient_age != null ? `${c.patient_age}y` : (c.patient_sex || 'Demographics N/A'));
 
       return `
         <div class="patient-card ${isSelected ? 'selected' : ''}" onclick="window.portalSelectCaseAndRehearse('${c.case_id}')">
           <div class="patient-card-header">
             <div>
               <span class="patient-mrn">${ptId}</span>
-              <span class="patient-demographics">${age}y / ${sex}</span>
+              <span class="patient-demographics">${demoText}</span>
             </div>
             <span class="state-badge state-${c.state.toLowerCase()}">${c.state}</span>
           </div>
 
           <div class="patient-indication">
-            ${c.clinical_indication || 'Lower pole nephrolithiasis (>20mm)'}
+            ${c.clinical_indication || 'No indication recorded'}
           </div>
 
           <div class="patient-meta-row">
@@ -84,7 +85,7 @@ export class PatientDirectoryView {
           </div>
 
           <div class="patient-card-footer">
-            <span class="doctor-badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Dr. Elena Chen'}</span>
+            <span class="doctor-badge"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Unassigned'}</span>
             <button class="btn btn-xs btn-outline">Rehearse →</button>
           </div>
         </div>

@@ -5,6 +5,7 @@
 
 import { caseService } from '../services/caseService.js';
 import { authService } from '../services/auth.js';
+import { learningService } from '../services/learningService.js';
 
 export class DashboardView {
   constructor() {
@@ -21,15 +22,18 @@ export class DashboardView {
     }
 
     try {
-      const cases = await caseService.listCases();
-      this.renderKPIs(cases);
+      const [cases, flOverview] = await Promise.all([
+        caseService.listCases(),
+        learningService.getOverview().catch(() => null)
+      ]);
+      this.renderKPIs(cases, flOverview);
       this.renderSchedule(cases);
     } catch (err) {
       console.warn('Dashboard load error:', err);
     }
   }
 
-  renderKPIs(cases = []) {
+  renderKPIs(cases = [], flOverview = null) {
     const totalPatients = cases.length;
     const plannedCount = cases.filter(c => ['PLAN_GENERATED', 'CLINICIAN_REVIEW', 'FINALIZED'].includes(c.state)).length;
     const readyCount = cases.filter(c => c.state === 'READY').length;
@@ -37,10 +41,21 @@ export class DashboardView {
     const elTotal = document.getElementById('kpi-total-patients');
     const elPlanned = document.getElementById('kpi-planned-cases');
     const elReady = document.getElementById('kpi-ready-cases');
+    const elDpEps = document.getElementById('kpi-dp-epsilon');
+    const elDpCap = document.getElementById('kpi-dp-cap');
 
     if (elTotal) elTotal.textContent = totalPatients;
     if (elPlanned) elPlanned.textContent = plannedCount;
     if (elReady) elReady.textContent = readyCount;
+
+    if (elDpEps) {
+      const eps = flOverview?.privacy_guarantee?.current_epsilon_spent;
+      elDpEps.textContent = typeof eps === 'number' ? `ε = ${eps.toFixed(2)}` : '--';
+    }
+    if (elDpCap) {
+      const cap = flOverview?.privacy_guarantee?.target_epsilon_cap;
+      elDpCap.textContent = typeof cap === 'number' ? `Cap: ${cap.toFixed(1)} (DP-SGD Safe Harbor)` : 'Cap: -- (DP-SGD Safe Harbor)';
+    }
   }
 
   renderSchedule(cases = []) {
@@ -58,9 +73,9 @@ export class DashboardView {
       return;
     }
 
-    tbody.innerHTML = cases.map((c, idx) => {
+    tbody.innerHTML = cases.map((c) => {
       const side = (c.target_side || 'left').toUpperCase();
-      const ptId = c.patient_id || `PT-${7800 + idx}`;
+      const ptId = c.patient_id || c.case_id;
       const stateClass = `state-${c.state.toLowerCase()}`;
 
       return `
@@ -69,7 +84,7 @@ export class DashboardView {
           <td>${c.clinical_indication || 'Lower pole nephrolithiasis (>20mm)'}</td>
           <td><span class="meta-tag laterality-${side.toLowerCase()}">${side}</span></td>
           <td><span class="state-badge ${stateClass}">${c.state}</span></td>
-          <td>${c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Dr. Elena Chen'}</td>
+          <td>${c.owner_doctor_name ? c.owner_doctor_name.split(',')[0] : 'Unassigned'}</td>
           <td>
             <button class="btn btn-xs btn-primary" onclick="window.portalSelectCaseAndRehearse('${c.case_id}')">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg> <span>Rehearse</span>

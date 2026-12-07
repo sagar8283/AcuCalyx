@@ -22,20 +22,23 @@ export class SummaryCardModal {
   }
 
   async open() {
-    Modal.open(this.modalId);
     const caseId = caseService.currentCaseId || window.currentCaseId;
 
     if (!caseId) {
-      alert('Please load or select a patient case first.');
+      if (typeof window.showToast === 'function') {
+        window.showToast('Please load or select a patient case first.', 'warning');
+      }
       return;
     }
+
+    Modal.open(this.modalId);
 
     // Populate the rich structured clinical time-out document using real case metrics
     const meta = caseService.currentMeta || window.currentCaseMeta || {};
     const targetSide = (meta.target_side || window.currentVerifiedLaterality || 'left').toUpperCase();
     const candidates = caseService.currentCandidates || window.currentCandidates || meta.plan?.candidates || [];
-    const activeCandId = meta.active_candidate_id || window.selectedCandidateId || (candidates[0]?.candidate_id) || 'CAND_001';
-    const activeCand = candidates.find(c => (c.candidate_id || c.id) === activeCandId) || candidates[0] || {};
+    const activeCandId = meta.active_candidate_id || window.selectedCandidateId || candidates[0]?.candidate_id || null;
+    const activeCand = (activeCandId ? candidates.find(c => (c.candidate_id || c.id) === activeCandId) : null) || candidates[0] || {};
 
     const elCase = document.getElementById('card-case-id');
     if (elCase) elCase.textContent = caseId;
@@ -47,25 +50,25 @@ export class SummaryCardModal {
     if (elDate) elDate.textContent = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
 
     const elCandId = document.getElementById('card-cand-id');
-    if (elCandId) elCandId.textContent = activeCand.candidate_id || activeCandId;
+    if (elCandId) elCandId.textContent = activeCand.candidate_id || activeCandId || 'Not computed';
     const elRib = document.getElementById('card-rib-badge');
-    if (elRib) elRib.textContent = activeCand.access_rib_classification || 'SUBCOSTAL';
+    if (elRib) elRib.textContent = activeCand.rib_relation || activeCand.access_rib_classification || 'Not computed';
     const elCalyx = document.getElementById('card-target-calyx');
-    if (elCalyx) elCalyx.textContent = activeCand.target_calyx_name || activeCand.target_calyx || 'Lower Pole Posterior';
+    if (elCalyx) elCalyx.textContent = activeCand.target_calyx_name || activeCand.target_calyx || 'Not computed';
     const elDepth = document.getElementById('card-depth');
     if (elDepth) {
-      const depthVal = activeCand.tract_length_mm?.value ?? (typeof activeCand.tract_length_mm === 'number' ? activeCand.tract_length_mm.toFixed(1) : '--');
-      elDepth.textContent = depthVal + ' mm';
+      const depthVal = activeCand.tract_length_mm?.value ?? (typeof activeCand.tract_length_mm === 'number' ? activeCand.tract_length_mm.toFixed(1) : null);
+      elDepth.textContent = depthVal != null ? `${depthVal} mm` : 'Not computed';
     }
     const elCoronal = document.getElementById('card-coronal-angle');
     if (elCoronal) {
-      const ang = activeCand.puncture_angle_coronal_deg ?? activeCand.carm_primary_angle_deg ?? 18.5;
-      elCoronal.textContent = (typeof ang === 'number' ? ang.toFixed(1) : ang) + '°';
+      const ang = activeCand.puncture_angle_coronal_deg?.value ?? activeCand.puncture_angle_coronal_deg ?? activeCand.carm_primary_angle_deg;
+      elCoronal.textContent = typeof ang === 'number' ? `${ang.toFixed(1)}°` : 'Not computed';
     }
     const elSagittal = document.getElementById('card-sagittal-angle');
     if (elSagittal) {
-      const ang = activeCand.puncture_angle_sagittal_deg ?? activeCand.carm_secondary_angle_deg ?? 30.0;
-      elSagittal.textContent = (typeof ang === 'number' ? ang.toFixed(1) : ang) + '°';
+      const ang = activeCand.puncture_angle_sagittal_deg?.value ?? activeCand.puncture_angle_sagittal_deg ?? activeCand.carm_secondary_angle_deg;
+      elSagittal.textContent = typeof ang === 'number' ? `${ang.toFixed(1)}°` : 'Not computed';
     }
 
     // Populate stone burden profile and C-Arm projections from structured API data
@@ -74,18 +77,18 @@ export class SummaryCardModal {
     const stoneHu = document.getElementById('card-stone-hu');
     const guysGrade = document.getElementById('card-guys-grade');
 
-    // 1. Initial DOM fallback if populated
+    // Initial DOM fallback if populated, otherwise Not computed (never fabricate clinical grades)
     const domVol = document.getElementById('info-stone-vol')?.textContent;
     const domFeret = document.getElementById('info-stone-feret')?.textContent;
     const domHu = document.getElementById('info-stone-hu')?.textContent;
     const domGrade = document.getElementById('info-guys-grade')?.textContent;
 
-    if (stoneVol) stoneVol.textContent = (domVol && domVol !== '-- mm³') ? domVol : '-- mm³';
-    if (stoneFeret) stoneFeret.textContent = (domFeret && domFeret !== '-- mm') ? domFeret : '-- mm';
-    if (stoneHu) stoneHu.textContent = (domHu && domHu !== '-- HU') ? domHu : '-- HU';
-    if (guysGrade) guysGrade.textContent = domGrade || 'GRADE I';
+    if (stoneVol) stoneVol.textContent = (domVol && domVol !== '-- mm³') ? domVol : 'Not computed';
+    if (stoneFeret) stoneFeret.textContent = (domFeret && domFeret !== '-- mm') ? domFeret : 'Not computed';
+    if (stoneHu) stoneHu.textContent = (domHu && domHu !== '-- HU') ? domHu : 'Not computed';
+    if (guysGrade) guysGrade.textContent = (domGrade && domGrade !== '--') ? domGrade : 'Not computed';
 
-    // 2. Fetch structured stone metrics to guarantee clinical timeout accuracy regardless of active view
+    // Fetch structured stone metrics
     fetch(`/api/cases/${caseId}/stones`)
       .then(res => res.ok ? res.json() : null)
       .then(stones => {
@@ -98,16 +101,40 @@ export class SummaryCardModal {
       })
       .catch(() => {});
 
-    // C-Arm projections derived from candidate or fluoroscopy calculations
+    // Fetch real nephrolithometry (Guy's Stone Score)
+    fetch(`/api/cases/${caseId}/nephrolithometry`)
+      .then(res => res.ok ? res.json() : null)
+      .then(neph => {
+        if (guysGrade && neph?.guys_stone_score?.grade) {
+          guysGrade.textContent = `GRADE ${neph.guys_stone_score.grade}`;
+        }
+      })
+      .catch(() => {});
+
+    // C-Arm projections fetched from fluoroscopy endpoint (never fabricate angles)
     const carmBe = document.getElementById('card-carm-be');
     const carmDv = document.getElementById('card-carm-dv');
-    const primAng = activeCand.puncture_angle_coronal_deg ?? activeCand.carm_primary_angle_deg ?? 18.0;
-    const secAng = activeCand.puncture_angle_sagittal_deg ?? activeCand.carm_secondary_angle_deg ?? 12.0;
-    const beStr = `LAO ${Math.abs(primAng).toFixed(1)}° CAUD ${Math.abs(secAng).toFixed(1)}°`;
-    const dvStr = `RAO ${(Math.abs(primAng) + 30.0).toFixed(1)}° CAUD ${Math.abs(secAng).toFixed(1)}°`;
+    const domBe = document.getElementById('vp-be-angles')?.textContent;
+    const domDv = document.getElementById('vp-dv-angles')?.textContent;
+    if (carmBe) carmBe.textContent = activeCand.carm_bullseye_display || (domBe && domBe !== '--' ? domBe : 'Not computed');
+    if (carmDv) carmDv.textContent = activeCand.carm_dv_display || (domDv && domDv !== '--' ? domDv : 'Not computed');
 
-    if (carmBe) carmBe.textContent = activeCand.carm_bullseye_display || document.getElementById('vp-be-angles')?.textContent || beStr;
-    if (carmDv) carmDv.textContent = activeCand.carm_dv_display || document.getElementById('vp-dv-angles')?.textContent || dvStr;
+    if (activeCandId) {
+      fetch(`/api/cases/${caseId}/fluoroscopy/${encodeURIComponent(activeCandId)}`)
+        .then(res => res.ok ? res.json() : null)
+        .then(fluoro => {
+          const views = fluoro?.views;
+          if (!views) return;
+          if (carmBe && views.BULLS_EYE) {
+            const axis = (views.BULLS_EYE.optical_axis_unit || []).map(v => Number(v).toFixed(2)).join(', ');
+            carmBe.textContent = `Align ${Number(views.BULLS_EYE.alignment_angle_deg).toFixed(1)}° | Axis [${axis}]`;
+          }
+          if (carmDv && views.PROGRESSION) {
+            carmDv.textContent = `2D Len ${Number(views.PROGRESSION.projected_needle_length_2d_mm).toFixed(1)} mm (90° Ortho)`;
+          }
+        })
+        .catch(() => {});
+    }
 
     // Populate Keyframe Previews using authenticated fetch
     const axialImg = document.getElementById('card-axial-img');

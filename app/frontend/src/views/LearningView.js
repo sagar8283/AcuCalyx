@@ -33,12 +33,12 @@ export class LearningView {
 
     // 1. Differential Privacy Budget Gauge
     const priv = data.privacy_guarantee || {};
-    const eps = priv.current_epsilon_spent || 0.42;
+    const eps = priv.current_epsilon_spent;
     const epsEl = document.getElementById('fl-gauge-epsilon-val');
     const roundEl = document.getElementById('fl-current-round');
 
-    if (epsEl) epsEl.textContent = `ε = ${eps.toFixed(2)}`;
-    if (roundEl) roundEl.textContent = `Round #${data.current_round || 3}`;
+    if (epsEl) epsEl.textContent = typeof eps === 'number' ? `ε = ${eps.toFixed(2)}` : '--';
+    if (roundEl) roundEl.textContent = data.current_round != null ? `Round #${data.current_round}` : 'Round --';
 
     // 2. Trajectory Model Weights
     const weightsContainer = document.getElementById('fl-weights-container');

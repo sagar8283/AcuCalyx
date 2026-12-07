@@ -88,13 +88,15 @@ export class WorkbenchView {
                   clearanceVal = c.min_effective_clearance_mm.value;
                 } else if (typeof c.min_effective_clearance_mm === 'number') {
                   clearanceVal = c.min_effective_clearance_mm;
-                } else if (c.colon_clearance?.value != null) {
+                } else {
                   const clearances = [
-                    c.colon_clearance.value,
-                    c.pleural_clearance?.value ?? 999,
-                    c.vascular_clearance?.value ?? 999
-                  ];
-                  clearanceVal = Math.min(...clearances);
+                    c.colon_clearance?.value,
+                    c.pleural_clearance?.value,
+                    c.vascular_clearance?.value
+                  ].filter(v => typeof v === 'number');
+                  if (clearances.length > 0) {
+                    clearanceVal = Math.min(...clearances);
+                  }
                 }
                 const clrMm = clearanceVal != null ? `${clearanceVal.toFixed(1)}` : '--';
 
@@ -134,12 +136,12 @@ export class WorkbenchView {
                       <strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${c.candidate_id}</strong>
                       ${isActive ? '<span class="version-pill" style="background: rgba(0, 229, 163, 0.2); color: #00e5a3; font-size: 9px; margin-left: 6px;">ACTIVE</span>' : ''}
                     </td>
-                    <td style="padding: 10px 12px;">${c.target_calyx_name || c.target_calyx || 'Lower Pole'}</td>
+                    <td style="padding: 10px 12px;">${c.target_calyx_name || c.target_calyx_id || c.target_calyx || '--'}</td>
                     <td style="padding: 10px 12px;">${lenMm} mm</td>
                     <td style="padding: 10px 12px;"><strong style="color: var(--accent-teal);">${clrMm} mm</strong></td>
                     <td style="padding: 10px 12px;">${stoneFrac}</td>
                     <td style="padding: 10px 12px;">${deflDeg}</td>
-                    <td style="padding: 10px 12px;"><span class="meta-tag">${c.access_rib_classification || 'SUBCOSTAL'}</span></td>
+                    <td style="padding: 10px 12px;"><span class="meta-tag">${c.rib_relation || c.access_rib_classification || '--'}</span></td>
                     <td style="padding: 10px 12px; text-align: right;">
                       <button class="btn btn-xs ${isActive ? 'btn-success' : 'btn-primary'}" onclick="window.selectTrajectory('${c.candidate_id}'); window.location.hash='#cockpit';">
                         ${isActive ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Selected' : 'Select Tract'}

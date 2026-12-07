@@ -27,12 +27,13 @@ export class CockpitView {
       }
     }, 60);
 
-    const caseId = caseService.currentCaseId || (window.activeCaseId || null);
-    const candId = caseService.currentMeta?.active_candidate_id
+    const caseId = caseService.currentCaseId || window.currentCaseId || null;
+    const candId = caseService.currentSelectedCandidateId
+      || caseService.currentMeta?.active_candidate_id
       || caseService.currentMeta?.plan?.active_candidate_id
       || (caseService.currentCandidates && caseService.currentCandidates[0]?.candidate_id)
-      || window.currentSelectedCandidateId
-      || 'CAND_001';
+      || window.selectedCandidateId
+      || null;
     if (caseId && candId) {
       this.loadEndoscopyData(caseId, candId);
     }
@@ -48,23 +49,39 @@ export class CockpitView {
         endoscopyService.getStoneCoverage(caseId, candidateId).catch(() => null)
       ]);
 
-      let calycesList = reach?.calyces_reachability;
-      if (!calycesList && reach?.calyces) {
-        calycesList = Object.values(reach.calyces).map(r => ({
-          calyx_name: `${r.calyx_group || ''} Calyx (${r.calyx_id})`,
-          deflection_deg: r.required_deflection_deg ?? 0.0,
-          strain: r.required_deflection_deg === 0 ? 'NONE (DIRECT)' : (r.required_deflection_deg < 45 ? 'LOW' : 'MODERATE'),
-          is_reachable: r.is_reachable
+      let calycesRows = [];
+      if (reach?.calyces && Object.keys(reach.calyces).length > 0) {
+        calycesRows = Object.values(reach.calyces).map(r => ({
+          calyx_label: `${r.calyx_group || 'Calyx'} (${r.calyx_id})`,
+          access_mode: r.is_rigid_reachable ? 'Rigid / Direct' : (r.is_flexible_reachable ? 'Flexible Scope' : 'Restricted'),
+          ipa_deg: r.infundibulopelvic_angle_deg,
+          req_defl: r.required_deflection_deg,
+          limit_defl: r.active_deflection_limit_deg,
+          clearance_mm: r.clearance_margin_mm,
+          is_reachable: !!r.is_reachable
+        }));
+      } else if (reach?.calyces_reachability && reach.calyces_reachability.length > 0) {
+        calycesRows = reach.calyces_reachability.map(r => ({
+          calyx_label: r.calyx_name || r.calyx_id,
+          access_mode: r.strain || '--',
+          ipa_deg: null,
+          req_defl: r.deflection_deg,
+          limit_defl: null,
+          clearance_mm: null,
+          is_reachable: !!r.is_reachable
         }));
       }
 
-      if (calycesList && calycesList.length > 0) {
-        tbody.innerHTML = calycesList.map(r => `
+      if (calycesRows.length > 0) {
+        tbody.innerHTML = calycesRows.map(r => `
           <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-            <td style="padding: 6px 8px;"><strong>${r.calyx_name}</strong></td>
-            <td style="padding: 6px 8px;">${typeof r.deflection_deg === 'number' ? r.deflection_deg.toFixed(1) : r.deflection_deg}°</td>
-            <td style="padding: 6px 8px;"><span class="strain-tag strain-${(r.strain || 'LOW').toLowerCase().replace(/[^a-z]/g, '')}">${r.strain || 'LOW'}</span></td>
-            <td style="padding: 6px 8px;"><span class="reach-tag ${r.is_reachable ? 'reach-yes' : 'reach-no'}">${r.is_reachable ? 'REACHABLE' : ' BLOCKED'}</span></td>
+            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${r.calyx_label}</td>
+            <td style="padding: 6px 8px;">${r.access_mode}</td>
+            <td style="padding: 6px 8px;">${typeof r.ipa_deg === 'number' ? `${r.ipa_deg.toFixed(1)}°` : '--'}</td>
+            <td style="padding: 6px 8px;">${typeof r.req_defl === 'number' ? `${r.req_defl.toFixed(1)}°` : '--'}</td>
+            <td style="padding: 6px 8px;">${typeof r.limit_defl === 'number' ? `${r.limit_defl.toFixed(1)}°` : '--'}</td>
+            <td style="padding: 6px 8px; font-weight: 600; color: ${typeof r.clearance_mm === 'number' && r.clearance_mm > 0 ? '#10b981' : '#ef4444'};">${typeof r.clearance_mm === 'number' ? `${r.clearance_mm > 0 ? '+' : ''}${r.clearance_mm.toFixed(2)} mm` : '--'}</td>
+            <td style="padding: 6px 8px;"><span class="reach-tag ${r.is_reachable ? 'reach-yes' : 'reach-no'}">${r.is_reachable ? 'ACCESSIBLE' : 'RESTRICTED'}</span></td>
           </tr>
         `).join('');
       }

@@ -276,8 +276,8 @@
             </div>
             <div class="metric-card">
               <div class="metric-title">Differential Privacy Budget</div>
-              <div class="metric-value" style="color: #a78bfa;">ε = 0.42</div>
-              <div class="metric-sub">Cap: 8.0 (DP-SGD Safe Harbor)</div>
+              <div class="metric-value" id="kpi-dp-epsilon" style="color: #a78bfa;">--</div>
+              <div class="metric-sub" id="kpi-dp-cap">Cap: -- (DP-SGD Safe Harbor)</div>
             </div>
           </div>
 
@@ -935,10 +935,10 @@
         <div class="clinical-phase-card">
           <div class="clinical-phase-header"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Phase 2: Trajectory Selection & Review</span></div>
           <div class="clinical-phase-body">
-            <button id="btn-open-comparison-matrix-sidebar" class="btn btn-primary btn-open-comparison-matrix" onclick="window.openComparisonMatrix && window.openComparisonMatrix()" style="width: 100%; justify-content: center; margin-bottom: 8px; border-color: var(--accent-cyan); color: var(--accent-cyan); font-weight: 700;">
+            <button id="btn-open-comparison-matrix-sidebar" class="btn btn-primary btn-open-comparison-matrix" style="width: 100%; justify-content: center; margin-bottom: 8px; border-color: var(--accent-cyan); color: var(--accent-cyan); font-weight: 700;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Compare Candidate Tracts (Workbench)</span>
             </button>
-            <button id="btn-open-summary-card-sidebar" class="btn btn-open-summary-card" onclick="window.openSummaryCard && window.openSummaryCard()" style="width: 100%; justify-content: center; margin-bottom: 8px; border-color: #10b981; color: #10b981; font-weight: 700;">
+            <button id="btn-open-summary-card-sidebar" class="btn btn-open-summary-card" style="width: 100%; justify-content: center; margin-bottom: 8px; border-color: #10b981; color: #10b981; font-weight: 700;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <span>1-Page Surgical Summary Card</span>
             </button>
             <button id="btn-approve-trajectory" class="btn btn-success" style="width: 100%; justify-content: center; margin-bottom: 8px;">
@@ -990,10 +990,10 @@
               </p>
             </div>
             <div style="display: flex; gap: 10px;">
-              <button id="btn-open-comparison-matrix" class="btn btn-primary" onclick="window.openComparisonMatrix()">
+              <button id="btn-open-comparison-matrix" class="btn btn-primary">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Candidate Comparison Matrix</span>
               </button>
-              <button id="btn-open-summary-card" class="btn" onclick="window.openSummaryCard()">
+              <button id="btn-open-summary-card" class="btn">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <span>1-Page Summary Card</span>
               </button>
             </div>
@@ -1029,7 +1029,7 @@
                 Local gradients are clipped to $C=1.0$ and masked with calibrated Gaussian noise ($\sigma=1.45, \delta=10^{-5}$) before aggregation.
               </p>
               <div style="display: flex; gap: 12px; align-items: center;">
-                <button id="btn-train-fl-local" class="btn btn-primary" onclick="window.portalTrainLocalFL()">
+                <button id="btn-train-fl-local" class="btn btn-primary">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Train Local Model & Contribute Differential Privacy Update</span>
                 </button>
                 <span class="dp-tag">HIPAA Safe Harbor § 164.514 Certified</span>
