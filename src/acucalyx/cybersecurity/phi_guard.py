@@ -158,11 +158,17 @@ class PHIGuard:
             selected_key = _EPHEMERAL_DEV_SECRET
         self.pseudonymizer = HMACPseudonymizer(selected_key)
 
-    def deidentify(self, ds: Dataset) -> Dataset:
-        """Apply PS 3.15 Annex E profile to an in-memory pydicom Dataset."""
+    def _scrub_dataset(self, ds: Dataset) -> None:
+        """Recursively scrub PHI and private tags while leaving spatial geometry untouched."""
         for tag_obj in list(ds.keys()):
             if tag_obj.is_private:
                 del ds[tag_obj]
+                continue
+
+            elem = ds[tag_obj]
+            if elem.VR == "SQ" and elem.value:
+                for item in elem.value:
+                    self._scrub_dataset(item)
                 continue
 
             tag = (tag_obj.group, tag_obj.element)
@@ -176,16 +182,20 @@ class PHIGuard:
             if action == DeIdentificationAction.X:
                 del ds[tag_obj]
             elif action == DeIdentificationAction.Z:
-                ds[tag_obj].value = ""
+                elem.value = ""
             elif action == DeIdentificationAction.D:
                 if tag == (0x0010, 0x0010):  # PatientName
-                    ds[tag_obj].value = "ANONYMIZED^PCNL"
+                    elem.value = "ANONYMIZED^PCNL"
                 elif tag == (0x0010, 0x0020):  # PatientID
-                    ds[tag_obj].value = self.pseudonymizer.pseudonymize_id(str(ds[tag_obj].value))
+                    elem.value = self.pseudonymizer.pseudonymize_id(str(elem.value))
                 elif tag == (0x0008, 0x0050):  # AccessionNumber
-                    ds[tag_obj].value = self.pseudonymizer.pseudonymize_id(str(ds[tag_obj].value), prefix="ACC")
+                    elem.value = self.pseudonymizer.pseudonymize_id(str(elem.value), prefix="ACC")
             elif action == DeIdentificationAction.U:
-                ds[tag_obj].value = self.pseudonymizer.pseudonymize_uid(str(ds[tag_obj].value))
+                elem.value = self.pseudonymizer.pseudonymize_uid(str(elem.value))
+
+    def deidentify(self, ds: Dataset) -> Dataset:
+        """Apply PS 3.15 Annex E profile to an in-memory pydicom Dataset."""
+        self._scrub_dataset(ds)
 
         # Explicitly verify mandatory spatial tags remain present and uncorrupted
         for tag, name in DeIdentificationProfile.MANDATORY_SPATIAL_TAGS.items():
