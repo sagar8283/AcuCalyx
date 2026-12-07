@@ -45,6 +45,10 @@ FEATURE_NAMES = [
 NUM_FEATURES = len(FEATURE_NAMES)
 
 
+class PrivacyBudgetExhausted(RuntimeError):
+    """Raised when executing another DP training step would exceed total_epsilon_cap."""
+
+
 class DifferentialPrivacyConfig(BaseModel):
     """Rigorous Differential Privacy Parameters (NIST / HIPAA Safe Harbor)."""
     target_epsilon: float = 1.2        # Privacy loss budget per epoch
@@ -234,28 +238,52 @@ class DifferentialPrivacyEngine:
 
     def compute_privacy_spent(self, num_steps: int) -> float:
         """
-        Computes cumulative epsilon consumption via Renyi DP / Advanced Composition.
-        eps_total = q * sqrt(2 * num_steps * ln(1/delta)) + num_steps * q^2 ...
+        Computes cumulative (epsilon, delta)-DP privacy loss via Renyi DP (RDP)
+        for the full-batch Gaussian mechanism (no subsampling amplification assumed).
+
+        For T steps with noise multiplier sigma:
+            RDP(alpha) = T * alpha / (2 * sigma^2)
+        Converted to (epsilon, delta)-DP via:
+            epsilon = min_{alpha > 1} [RDP(alpha) + ln(1 / delta) / (alpha - 1)]
         """
         if num_steps <= 0:
             return 0.0
-        # Standard analytical approximation for DP-SGD
         sigma = self.config.noise_multiplier
         delta = self.config.target_delta
-        eps = (math.sqrt(2.0 * math.log(1.25 / delta)) / sigma) * math.sqrt(num_steps * 0.1)
-        return min(self.config.total_epsilon_cap, float(eps))
+        if sigma <= 0.0:
+            return float("inf")
+
+        alpha_grid = (
+            [round(1.05 + 0.05 * i, 4) for i in range(20)]
+            + [round(2.1 + 0.1 * i, 4) for i in range(80)]
+            + list(range(11, 65))
+            + [80, 100, 128, 256, 512, 1024]
+        )
+        log_inv_delta = math.log(1.0 / delta)
+        best_eps = float("inf")
+        for alpha in alpha_grid:
+            rdp = (num_steps * alpha) / (2.0 * (sigma ** 2))
+            eps = rdp + log_inv_delta / (alpha - 1.0)
+            if eps < best_eps:
+                best_eps = eps
+        return float(best_eps)
 
 
 class FederatedCoordinator:
     """Institutional consensus model coordinator managing private training rounds."""
 
-    def __init__(self, state_file: Optional[Path] = None):
+    def __init__(
+        self,
+        state_file: Optional[Path] = None,
+        config: Optional[DifferentialPrivacyConfig] = None,
+    ):
         self.state_file = Path(state_file) if state_file is not None else Path(STATE_FILE)
-        self.config = DifferentialPrivacyConfig()
+        self.config = config if config is not None else DifferentialPrivacyConfig()
         self.dp_engine = DifferentialPrivacyEngine(self.config)
         self.global_model = TrajectoryScoringModel()
         self.current_round = 1
-        self.cumulative_epsilon_spent = 0.42
+        self.num_steps = 0
+        self.cumulative_epsilon_spent = 0.0
         self.audit_log: List[PrivacyAuditEntry] = []
         self.history: List[FederatedTrainingRound] = []
         self._load_state()
@@ -268,7 +296,13 @@ class FederatedCoordinator:
                     with open(self.state_file, "r", encoding="utf-8") as f:
                         data = json.load(f)
                     self.current_round = data.get("current_round", 1)
-                    self.cumulative_epsilon_spent = data.get("cumulative_epsilon_spent", 0.42)
+                    if "num_steps" in data:
+                        self.num_steps = int(data["num_steps"])
+                        self.cumulative_epsilon_spent = self.dp_engine.compute_privacy_spent(self.num_steps)
+                    else:
+                        # Legacy state files without num_steps used ad-hoc epsilon; start RDP count at 0
+                        self.num_steps = 0
+                        self.cumulative_epsilon_spent = 0.0
                     weights = data.get("global_weights")
                     bias = data.get("global_bias", 0.0)
                     if weights:
@@ -276,14 +310,15 @@ class FederatedCoordinator:
                     self.audit_log = [PrivacyAuditEntry(**a) for a in data.get("audit_log", [])]
                     self.history = [FederatedTrainingRound(**h) for h in data.get("history", [])]
                     logger.info(
-                        f"Loaded federated state: Round {self.current_round}, eps={self.cumulative_epsilon_spent:.3f}"
+                        f"Loaded federated state: Round {self.current_round}, steps={self.num_steps}, eps={self.cumulative_epsilon_spent:.3f}"
                     )
                     return
                 except Exception as e:
                     logger.warning(f"Error loading federated state: {e}. Initializing clean baseline.")
                     self.global_model = TrajectoryScoringModel()
                     self.current_round = 1
-                    self.cumulative_epsilon_spent = 0.42
+                    self.num_steps = 0
+                    self.cumulative_epsilon_spent = 0.0
                     self.audit_log = []
                     self.history = []
 
@@ -296,6 +331,7 @@ class FederatedCoordinator:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "current_round": self.current_round,
+                "num_steps": self.num_steps,
                 "cumulative_epsilon_spent": self.cumulative_epsilon_spent,
                 "global_weights": self.global_model.weights.tolist(),
                 "global_bias": self.global_model.bias,
@@ -463,11 +499,17 @@ class FederatedCoordinator:
 
         # 3. Compute privacy budget spent & update state under lock
         with _STATE_LOCK:
-            eps_increment = 0.18
-            self.cumulative_epsilon_spent = min(
-                self.config.total_epsilon_cap,
-                self.cumulative_epsilon_spent + eps_increment
-            )
+            new_steps = self.num_steps + 1
+            projected_total_eps = self.dp_engine.compute_privacy_spent(new_steps)
+            if projected_total_eps > self.config.total_epsilon_cap:
+                raise PrivacyBudgetExhausted(
+                    f"Privacy budget exhausted: next step would reach epsilon={projected_total_eps:.4f} "
+                    f"(cap={self.config.total_epsilon_cap:.4f})."
+                )
+
+            eps_increment = max(0.0, projected_total_eps - self.cumulative_epsilon_spent)
+            self.num_steps = new_steps
+            self.cumulative_epsilon_spent = projected_total_eps
 
             # 4. Federated Aggregation: Update consensus weights with learning rate eta=0.05
             learning_rate = 0.05
