@@ -15,14 +15,26 @@ def setup_test_fixture_cases():
     """
     Initializes standard registered test case fixtures (e.g. 'test_case', 'demo_case', etc.)
     so that unit suites have explicit persisted demo cases on disk rather than relying on
-    in-memory prefix bypasses.
+    in-memory prefix bypasses. Snapshots and restores any pre-existing fixture directories
+    instead of deleting user/pre-existing data on teardown.
     """
     CASES_DIR.mkdir(parents=True, exist_ok=True)
     fixture_ids = ["test_case", "demo_case", "demo_case_01", "DEMO_CASE_001"]
-    created_dirs = []
+    preexisting_backups: dict[Path, Path | None] = {}
+    backup_root = CASES_DIR.parent / ".pytest_fixture_backups"
 
     for fid in fixture_ids:
         fdir = CASES_DIR / fid
+        if fdir.exists():
+            backup_root.mkdir(parents=True, exist_ok=True)
+            bdir = backup_root / fid
+            if bdir.exists():
+                shutil.rmtree(bdir, ignore_errors=True)
+            shutil.copytree(fdir, bdir)
+            preexisting_backups[fdir] = bdir
+        else:
+            preexisting_backups[fdir] = None
+
         fdir.mkdir(parents=True, exist_ok=True)
         save_case_meta(fid, {
             "case_id": fid,
@@ -31,12 +43,16 @@ def setup_test_fixture_cases():
             "owner_doctor_id": "DOC_ELENA_CHEN",
             "target_side": "left"
         })
-        created_dirs.append(fdir)
 
     yield
 
-    for fdir in created_dirs:
+    for fdir, bdir in preexisting_backups.items():
         shutil.rmtree(fdir, ignore_errors=True)
+        if bdir is not None and bdir.exists():
+            shutil.copytree(bdir, fdir)
+            shutil.rmtree(bdir, ignore_errors=True)
+    if backup_root.exists():
+        shutil.rmtree(backup_root, ignore_errors=True)
 
 
 @pytest.fixture(scope="session", autouse=True)

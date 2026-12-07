@@ -126,6 +126,7 @@ MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_DURATION_SECONDS = 900  # 15 minutes lockout after 5 consecutive failures
 MAX_REGISTER_ATTEMPTS = 15
 MAX_LOGOUT_ATTEMPTS = 30
+MAX_DEMO_AUTH_ATTEMPTS = 60
 ENDPOINT_RATE_WINDOW_SECONDS = 900
 
 # In-memory doctors database cache with mtime invalidation
@@ -779,11 +780,12 @@ def register_doctor(req: DoctorRegisterRequest, response: Response, request: Req
 
 
 @router.get("/demo-profiles", response_model=List[Doctor])
-def list_demo_profiles():
+def list_demo_profiles(request: Request):
     """
     Lists non-production demo clinician profiles for passwordless rehearsal sign-in.
     Disabled in production unless ACUCALYX_DEMO_MODE=1.
     """
+    _check_endpoint_rate_limit("demo_profiles", _get_client_ip(request), MAX_DEMO_AUTH_ATTEMPTS, ENDPOINT_RATE_WINDOW_SECONDS)
     if not _is_demo_auth_enabled():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -801,11 +803,12 @@ def list_demo_profiles():
 
 
 @router.post("/demo-login", response_model=TokenResponse)
-def demo_login(req: DemoLoginRequest, response: Response):
+def demo_login(req: DemoLoginRequest, request: Request, response: Response):
     """
     Passwordless sign-in for registered demo clinician profiles.
     Active only when ACUCALYX_ENV != 'production' (or ACUCALYX_DEMO_MODE == '1').
     """
+    _check_endpoint_rate_limit("demo_login", _get_client_ip(request), MAX_DEMO_AUTH_ATTEMPTS, ENDPOINT_RATE_WINDOW_SECONDS)
     if not _is_demo_auth_enabled():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

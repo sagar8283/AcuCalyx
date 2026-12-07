@@ -21,7 +21,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 import zipfile
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
@@ -48,6 +48,7 @@ from app.api.case_store import (
     resolve_case_input_path,
     verify_case_access,
     case_rmw_lock,
+    _atomic_replace_with_retry,
 )
 from app.api.auth import Doctor, get_current_doctor, DATA_DIR, DOCTORS_FILE, DEFAULT_DOCTORS
 from app.api.schemas import (
@@ -402,7 +403,22 @@ def _process_and_deidentify_upload(
             shutil.rmtree(case_dir, ignore_errors=True)
             raise HTTPException(status_code=400, detail="Corrupted or invalid ZIP archive.")
 
-        dcm_files = [p for p in extract_dir.rglob("*") if p.is_file() and not p.name.startswith(".")]
+        import pydicom
+        from pydicom.misc import is_dicom
+
+        extracted_files = [p for p in extract_dir.rglob("*") if p.is_file() and not p.name.startswith(".")]
+        if not extracted_files:
+            shutil.rmtree(case_dir, ignore_errors=True)
+            raise HTTPException(status_code=400, detail="Uploaded ZIP archive contains no files.")
+
+        dcm_files = [p for p in extracted_files if is_dicom(str(p))]
+        if not dcm_files:
+            shutil.rmtree(case_dir, ignore_errors=True)
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded ZIP archive contains no valid DICOM files."
+            )
+
         input_file_count = len(dcm_files)
         input_path = extract_dir
 
@@ -410,8 +426,7 @@ def _process_and_deidentify_upload(
         scrubbed_count = 0
         for dcm_file in dcm_files:
             try:
-                import pydicom
-                ds = pydicom.dcmread(str(dcm_file), force=True)
+                ds = pydicom.dcmread(str(dcm_file))
                 scrubbed = phi_guard.deidentify(ds)
                 scrubbed.save_as(str(dcm_file))
                 scrubbed_count += 1
@@ -425,11 +440,17 @@ def _process_and_deidentify_upload(
     elif safe_filename.lower().endswith(".dcm"):
         try:
             import pydicom
+            from pydicom.misc import is_dicom
+            if not is_dicom(str(dest_path)):
+                shutil.rmtree(case_dir, ignore_errors=True)
+                raise HTTPException(status_code=400, detail="Uploaded .dcm file does not have a valid DICOM Part-10 preamble.")
             phi_guard = PHIGuard()
-            ds = pydicom.dcmread(str(dest_path), force=True)
+            ds = pydicom.dcmread(str(dest_path))
             scrubbed = phi_guard.deidentify(ds)
             scrubbed.save_as(str(dest_path))
             log_case_audit_event(case_id, "PHI_SCRUBBED_INGESTION", {"scrubbed_slices": 1})
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Fail-closed: Single DICOM de-identification failed: {e}")
             shutil.rmtree(case_dir, ignore_errors=True)
@@ -458,7 +479,7 @@ def _process_and_deidentify_upload(
 @app.post("/api/cases/upload", response_model=CaseUploadResponse)
 async def upload_case(
     file: UploadFile = File(...),
-    target_side: str = Query(default="left"),
+    target_side: Literal["left", "right"] = Query(default="left"),
     current_doctor: Doctor = Depends(get_current_doctor)
 ):
     """Uploads a CT series with HIPAA de-identification and doctor privacy vault containment."""
@@ -653,14 +674,19 @@ def run_case_planning(case_id: str, req: PlanGenerationRequest, meta: Dict[str, 
             detail="Server busy: Another 3D computational planning pipeline is currently running. Please retry in a few moments."
         )
     try:
-        # Transition state to VALIDATING only after semaphore acquisition
-        meta["state"] = CaseState.VALIDATING.value
-        save_case_meta(case_id, meta)
-        log_case_audit_event(case_id, "PLANNING_STARTED", {
-            "target_side": req.target_side,
-            "is_demo": is_demo,
-            "segmentation_method": pipeline_cfg["segmentation_method"]
-        })
+        # Transition state to VALIDATING under per-case RMW lock only after semaphore acquisition
+        with case_rmw_lock(case_id):
+            meta = load_case_meta(case_id)
+            submitted_overrides = list(meta.get("pending_overrides", []))
+            submitted_override_count = len(submitted_overrides)
+            pipeline_cfg["pending_overrides"] = submitted_overrides
+            meta["state"] = CaseState.VALIDATING.value
+            save_case_meta(case_id, meta)
+            log_case_audit_event(case_id, "PLANNING_STARTED", {
+                "target_side": req.target_side,
+                "is_demo": is_demo,
+                "segmentation_method": pipeline_cfg["segmentation_method"]
+            })
 
         res: PlanningPipelineResult = run_planning_pipeline(
             input_path=input_path,
@@ -672,69 +698,90 @@ def run_case_planning(case_id: str, req: PlanGenerationRequest, meta: Dict[str, 
         )
     except ValueError as ve:
         logger.error(f"Planning pipeline validation/segmentation error: {ve}")
-        meta["state"] = CaseState.REJECTED.value
-        meta["clinical_notice"] = f"Clinical fail-closed gate: {str(ve)}"
-        save_case_meta(case_id, meta)
+        with case_rmw_lock(case_id):
+            latest_meta = load_case_meta(case_id)
+            latest_meta["state"] = CaseState.REJECTED.value
+            latest_meta["clinical_notice"] = f"Clinical fail-closed gate: {str(ve)}"
+            save_case_meta(case_id, latest_meta)
         raise HTTPException(status_code=422, detail=str(ve))
     except Exception as e:
         logger.exception("Pipeline execution failed")
-        meta["state"] = CaseState.REJECTED.value
-        meta["clinical_notice"] = f"Pipeline execution error: {str(e)}"
-        save_case_meta(case_id, meta)
+        with case_rmw_lock(case_id):
+            latest_meta = load_case_meta(case_id)
+            latest_meta["state"] = CaseState.REJECTED.value
+            latest_meta["clinical_notice"] = f"Pipeline execution error: {str(e)}"
+            save_case_meta(case_id, latest_meta)
         raise HTTPException(status_code=500, detail=f"Planning pipeline failed: {str(e)}")
     finally:
         _PLANNING_SEMAPHORE.release()
 
-    if res.status == "GATE_REJECTED":
-        meta["state"] = CaseState.REJECTED.value
-        meta["clinical_notice"] = "DICOM Quality Gate rejected series due to non-standard or missing geometry."
-    else:
-        meta["state"] = CaseState.PLAN_GENERATED.value
-        meta["target_side"] = req.target_side
-        meta["stone_count"] = len(res.stones)
-        meta["candidate_count"] = len(res.candidates)
-        meta["is_stale"] = False
+    with case_rmw_lock(case_id):
+        meta = load_case_meta(case_id)
+        current_pending = list(meta.get("pending_overrides", []))
+        concurrent_override_arrived = len(current_pending) > submitted_override_count
 
-        # Select candidate trajectory without critical hazard breaches
-        selected_candidate = None
-        for c in res.candidates:
-            has_crit = any(getattr(h, "is_intersecting", False) for h in getattr(c, "hazard_evaluations", []))
-            if not has_crit:
-                selected_candidate = c
-                break
-
-        if selected_candidate is None and res.candidates:
-            if is_demo:
-                # In demo/phantom rehearsal mode, select candidate 0 for tutorial/rehearsal workflow
-                selected_candidate = res.candidates[0]
-                meta["active_candidate_id"] = selected_candidate.candidate_id
-                meta["hazard_status"] = "DEMO_REHEARSAL_TRAJECTORY"
-                meta["clinical_notice"] = f"Generated {len(res.candidates)} Pareto candidates (Demo Rehearsal Mode)."
-            else:
-                # Clinical Safety Invariant: Never auto-select a trajectory that intersects critical hazards for real patients
-                meta["active_candidate_id"] = None
-                meta["hazard_status"] = "ALL_CANDIDATES_CRITICAL_HAZARD"
-                meta["clinical_notice"] = (
-                    "SAFETY WARNING: All computed trajectories intersect critical anatomical hazards. "
-                    "No active trajectory auto-selected. Clinician review and explicit selection required."
-                )
+        if res.status == "GATE_REJECTED":
+            meta["state"] = CaseState.REJECTED.value
+            meta["clinical_notice"] = "DICOM Quality Gate rejected series due to non-standard or missing geometry."
         else:
-            meta["active_candidate_id"] = selected_candidate.candidate_id if selected_candidate else None
-            meta["hazard_status"] = "SAFE_OR_CONDITIONAL"
-            meta["clinical_notice"] = f"Generated {len(res.candidates)} Pareto candidate trajectories."
+            meta["state"] = CaseState.PLAN_GENERATED.value
+            meta["target_side"] = req.target_side
+            meta["stone_count"] = len(res.stones)
+            meta["candidate_count"] = len(res.candidates)
 
-        # Apply pending overrides and resolve STALE status
-        if meta.get("pending_overrides"):
-            meta["applied_overrides"] = meta.get("applied_overrides", []) + meta["pending_overrides"]
-            meta["pending_overrides"] = []
-            meta["override_pending"] = False
+            if concurrent_override_arrived:
+                # Preserve concurrent clinician override submitted during pipeline execution
+                remaining_pending = current_pending[submitted_override_count:]
+                if submitted_override_count > 0:
+                    meta["applied_overrides"] = meta.get("applied_overrides", []) + current_pending[:submitted_override_count]
+                meta["pending_overrides"] = remaining_pending
+                meta["is_stale"] = True
+                meta["active_candidate_id"] = None
+                meta["override_pending"] = True
+            else:
+                meta["is_stale"] = False
 
-    save_case_meta(case_id, meta)
-    log_case_audit_event(case_id, "PLANNING_COMPLETED", {
-        "status": res.status,
-        "candidates": len(res.candidates),
-        "stones": len(res.stones)
-    })
+                # Select candidate trajectory without critical hazard breaches
+                selected_candidate = None
+                for c in res.candidates:
+                    has_crit = any(getattr(h, "is_intersecting", False) for h in getattr(c, "hazard_evaluations", []))
+                    if not has_crit:
+                        selected_candidate = c
+                        break
+
+                if selected_candidate is None and res.candidates:
+                    if is_demo:
+                        # In demo/phantom rehearsal mode, select candidate 0 for tutorial/rehearsal workflow
+                        selected_candidate = res.candidates[0]
+                        meta["active_candidate_id"] = selected_candidate.candidate_id
+                        meta["hazard_status"] = "DEMO_REHEARSAL_TRAJECTORY"
+                        meta["clinical_notice"] = f"Generated {len(res.candidates)} Pareto candidates (Demo Rehearsal Mode)."
+                    else:
+                        # Clinical Safety Invariant: Never auto-select a trajectory that intersects critical hazards for real patients
+                        meta["active_candidate_id"] = None
+                        meta["hazard_status"] = "ALL_CANDIDATES_CRITICAL_HAZARD"
+                        meta["clinical_notice"] = (
+                            "SAFETY WARNING: All computed trajectories intersect critical anatomical hazards. "
+                            "No active trajectory auto-selected. Clinician review and explicit selection required."
+                        )
+                else:
+                    meta["active_candidate_id"] = selected_candidate.candidate_id if selected_candidate else None
+                    meta["hazard_status"] = "SAFE_OR_CONDITIONAL"
+                    meta["clinical_notice"] = f"Generated {len(res.candidates)} Pareto candidate trajectories."
+
+                # Apply pending overrides and resolve STALE status
+                if current_pending:
+                    meta["applied_overrides"] = meta.get("applied_overrides", []) + current_pending
+                    meta["pending_overrides"] = []
+                    meta["override_pending"] = False
+
+        save_case_meta(case_id, meta)
+        log_case_audit_event(case_id, "PLANNING_COMPLETED", {
+            "status": res.status,
+            "candidates": len(res.candidates),
+            "stones": len(res.stones),
+            "concurrent_override_preserved": concurrent_override_arrived,
+        })
 
     return get_case_status(case_id)
 
@@ -945,7 +992,7 @@ def clinician_override(
             tmp_ovr = ovr_path.with_suffix(f".tmp_{secrets.token_hex(4)}")
             with open(tmp_ovr, "w", encoding="utf-8") as f:
                 json.dump(pending, f, indent=2)
-            tmp_ovr.replace(ovr_path)
+            _atomic_replace_with_retry(tmp_ovr, ovr_path)
         except Exception as e:
             logger.warning(f"Could not persist pending overrides artifact: {e}")
 

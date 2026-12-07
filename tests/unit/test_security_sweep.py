@@ -436,6 +436,42 @@ def test_upload_extension_whitelist_and_zip_dicom_phi_scrubbing():
     )
     assert res_bad_ext.status_code == 400
 
+    # 1b. Invalid target_side must be rejected with 422
+    res_bad_side = client.post(
+        "/api/cases/upload?target_side=bilateral_invalid",
+        files={"file": ("scan.nii.gz", io.BytesIO(b"dummy"), "application/gzip")},
+    )
+    assert res_bad_side.status_code == 422
+
+    # 1c. Empty .zip archive must fail closed with 400
+    empty_zip_buf = io.BytesIO()
+    with zipfile.ZipFile(empty_zip_buf, "w"):
+        pass
+    empty_zip_buf.seek(0)
+    res_empty_zip = client.post(
+        "/api/cases/upload",
+        files={"file": ("empty_archive.zip", empty_zip_buf, "application/zip")},
+    )
+    assert res_empty_zip.status_code == 400
+
+    # 1d. .zip containing only non-DICOM files (e.g. README.txt) must fail closed with 400
+    text_only_zip_buf = io.BytesIO()
+    with zipfile.ZipFile(text_only_zip_buf, "w") as zf:
+        zf.writestr("README.txt", b"Patient note without DICOM slices")
+    text_only_zip_buf.seek(0)
+    res_txt_zip = client.post(
+        "/api/cases/upload",
+        files={"file": ("readme_only.zip", text_only_zip_buf, "application/zip")},
+    )
+    assert res_txt_zip.status_code == 400
+
+    # 1e. Single .dcm without DICOM Part-10 preamble must fail closed with 400
+    res_bad_dcm = client.post(
+        "/api/cases/upload",
+        files={"file": ("fake.dcm", io.BytesIO(b"not a dicom file"), "application/dicom")},
+    )
+    assert res_bad_dcm.status_code == 400
+
     # 2. Zip with DICOM missing PatientName/PatientID/InstitutionName but containing PatientBirthDate/AccessionNumber
     file_meta = FileMetaDataset()
     file_meta.MediaStorageSOPClassUID = CTImageStorage
@@ -467,6 +503,7 @@ def test_upload_extension_whitelist_and_zip_dicom_phi_scrubbing():
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w") as zf:
         zf.writestr("slice1.dcm", dcm_buf.getvalue())
+        zf.writestr("manifest.xml", b"<manifest><study>PACS</study></manifest>")
     zip_buf.seek(0)
 
     uploaded_case_id = None
@@ -476,6 +513,7 @@ def test_upload_extension_whitelist_and_zip_dicom_phi_scrubbing():
             files={"file": ("dicom_phi_test.zip", zip_buf, "application/zip")},
         )
         assert res_up.status_code == 200
+        assert res_up.json()["input_file_count"] == 1
         uploaded_case_id = res_up.json()["case_id"]
         scrubbed_dcm = pydicom.dcmread(str(CASES_DIR / uploaded_case_id / "raw" / "dicom_series" / "slice1.dcm"), force=True)
         assert getattr(scrubbed_dcm, "AccessionNumber", "") != "ACC-999123"
@@ -524,4 +562,46 @@ def test_api_cache_headers_and_authenticated_audit_user():
     ovr_events = [e for e in events if e["action"] == "MANUAL_OVERRIDE_RECORDED"]
     assert sel_events and sel_events[-1]["user"] == "DOC_MARCUS_RAMIREZ"
     assert ovr_events and ovr_events[-1]["user"] == "DOC_MARCUS_RAMIREZ"
+
+
+def test_run_case_planning_preserves_concurrent_override(monkeypatch):
+    """
+    Verifies run_case_planning uses case_rmw_lock and reloads metadata after planning
+    so a concurrent /override submitted while planning runs is preserved (is_stale=True).
+    """
+    import app.api.main as main_mod
+    from types import SimpleNamespace
+
+    client = TestClient(app)
+    token_m = client.post("/api/auth/login", json={"username": "marcus.ramirez", "password": "password123"}).json()["access_token"]
+    headers_m = {"Authorization": f"Bearer {token_m}"}
+    case_id = client.post("/api/cases/demo", headers=headers_m).json()["case_id"]
+
+    def fake_pipeline(*args, **kwargs):
+        # Simulate clinician submitting /override concurrently while planning executes
+        ovr_res = client.post(
+            f"/api/cases/{case_id}/override",
+            headers=headers_m,
+            json={"override_type": "CALYX_TARGET", "reason": "Mid-plan override", "clinician_id": "ignored"},
+        )
+        assert ovr_res.status_code == 200
+        return SimpleNamespace(
+            status="COMPLETED",
+            stones=[],
+            candidates=[SimpleNamespace(candidate_id="CAND_01", hazard_evaluations=[])],
+        )
+
+    monkeypatch.setattr(main_mod, "run_planning_pipeline", fake_pipeline)
+    plan_res = client.post(
+        f"/api/cases/{case_id}/plan",
+        headers=headers_m,
+        json={"target_side": "left", "coarse_step_mm": 15.0, "monte_carlo_samples": 10},
+    )
+    assert plan_res.status_code == 200
+    body = plan_res.json()
+    assert body["is_stale"] is True
+    assert body["active_candidate_id"] is None
+    latest_meta = load_case_meta(case_id)
+    assert len(latest_meta.get("pending_overrides", [])) == 1
+
 

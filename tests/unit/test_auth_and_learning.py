@@ -179,10 +179,30 @@ def test_revoked_token_mtime_reload_and_concurrent_registration(monkeypatch):
         assert any(d.username == f"concurrent.doc{idx}" for d in doctors.values())
 
     # Simulate external disk modification to revoked_tokens.json -> mtime reload
+    import json
+    import os
+    import time
+
     tok = create_access_token("DOC_TEST_MTIME", "mtime.doc", "ATTENDING_SURGEON")
-    sig = tok.split(".")[1]
     assert auth_mod.is_token_revoked(tok) is False
     auth_mod.revoke_token(tok)
     assert auth_mod.is_token_revoked(tok) is True
-    assert sig in auth_mod._REVOKED_TOKEN_EXPIRIES
+
+    # Write a brand-new signature directly to REVOKED_TOKENS_FILE without calling revoke_token()
+    ext_tok = create_access_token("DOC_EXT_MTIME", "ext.doc", "ATTENDING_SURGEON")
+    ext_sig = ext_tok.split(".")[1]
+    assert ext_sig not in auth_mod._REVOKED_TOKEN_EXPIRIES
+
+    existing_disk = {}
+    if auth_mod.REVOKED_TOKENS_FILE.is_file():
+        existing_disk = json.loads(auth_mod.REVOKED_TOKENS_FILE.read_text(encoding="utf-8"))
+    existing_disk[ext_sig] = time.time() + 3600
+    auth_mod.REVOKED_TOKENS_FILE.write_text(json.dumps(existing_disk), encoding="utf-8")
+
+    # Ensure filesystem mtime strictly advances beyond cached mtime
+    bumped_mtime = max(time.time(), auth_mod._REVOKED_CACHE_MTIME + 2.0)
+    os.utime(auth_mod.REVOKED_TOKENS_FILE, (bumped_mtime, bumped_mtime))
+
+    assert auth_mod.is_token_revoked(ext_tok) is True
+    assert ext_sig in auth_mod._REVOKED_TOKEN_EXPIRIES
 
