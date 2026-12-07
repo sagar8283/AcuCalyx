@@ -20,6 +20,8 @@ import logging
 import math
 import os
 from pathlib import Path
+import tempfile
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from pydantic import BaseModel, Field
@@ -29,6 +31,7 @@ logger = logging.getLogger("acucalyx.ai.federated")
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 DATA_DIR = BASE_DIR / "data"
 STATE_FILE = DATA_DIR / "federated_learning_state.json"
+_STATE_LOCK = threading.RLock()
 
 FEATURE_NAMES = [
     "tract_length_norm",          # Normalized skin-to-calyx distance (shorter preferred)
@@ -192,7 +195,8 @@ class DifferentialPrivacyEngine:
 class FederatedCoordinator:
     """Institutional consensus model coordinator managing private training rounds."""
 
-    def __init__(self):
+    def __init__(self, state_file: Optional[Path] = None):
+        self.state_file = Path(state_file) if state_file is not None else Path(STATE_FILE)
         self.config = DifferentialPrivacyConfig()
         self.dp_engine = DifferentialPrivacyEngine(self.config)
         self.global_model = TrajectoryScoringModel()
@@ -203,41 +207,78 @@ class FederatedCoordinator:
         self._load_state()
 
     def _load_state(self) -> None:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        if STATE_FILE.is_file():
-            try:
-                with open(STATE_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                self.current_round = data.get("current_round", 1)
-                self.cumulative_epsilon_spent = data.get("cumulative_epsilon_spent", 0.42)
-                weights = data.get("global_weights")
-                bias = data.get("global_bias", 0.0)
-                if weights:
-                    self.global_model = TrajectoryScoringModel(np.array(weights), bias)
-                self.audit_log = [PrivacyAuditEntry(**a) for a in data.get("audit_log", [])]
-                self.history = [FederatedTrainingRound(**h) for h in data.get("history", [])]
-                logger.info(f"Loaded federated state: Round {self.current_round}, eps={self.cumulative_epsilon_spent:.3f}")
-                return
-            except Exception as e:
-                logger.warning(f"Error loading federated state: {e}. Initializing baseline.")
+        with _STATE_LOCK:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            if self.state_file.is_file():
+                try:
+                    with open(self.state_file, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    self.current_round = data.get("current_round", 1)
+                    self.cumulative_epsilon_spent = data.get("cumulative_epsilon_spent", 0.42)
+                    weights = data.get("global_weights")
+                    bias = data.get("global_bias", 0.0)
+                    if weights:
+                        self.global_model = TrajectoryScoringModel(np.array(weights), bias)
+                    self.audit_log = [PrivacyAuditEntry(**a) for a in data.get("audit_log", [])]
+                    self.history = [FederatedTrainingRound(**h) for h in data.get("history", [])]
+                    logger.info(
+                        f"Loaded federated state: Round {self.current_round}, eps={self.cumulative_epsilon_spent:.3f}"
+                    )
+                    return
+                except Exception as e:
+                    logger.warning(f"Error loading federated state: {e}. Initializing clean baseline.")
+                    self.global_model = TrajectoryScoringModel()
+                    self.current_round = 1
+                    self.cumulative_epsilon_spent = 0.42
+                    self.audit_log = []
+                    self.history = []
 
-        # Default initial history
-        self._seed_initial_history()
-        self._save_state()
+            # Default initial history
+            self._seed_initial_history()
+            self._save_state()
 
     def _save_state(self) -> None:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "current_round": self.current_round,
-            "cumulative_epsilon_spent": self.cumulative_epsilon_spent,
-            "global_weights": self.global_model.weights.tolist(),
-            "global_bias": self.global_model.bias,
-            "audit_log": [a.model_dump() for a in self.audit_log[-50:]],
-            "history": [h.model_dump() for h in self.history[-20:]],
-            "last_updated": datetime.now(timezone.utc).isoformat()
-        }
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
+        with _STATE_LOCK:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "current_round": self.current_round,
+                "cumulative_epsilon_spent": self.cumulative_epsilon_spent,
+                "global_weights": self.global_model.weights.tolist(),
+                "global_bias": self.global_model.bias,
+                "audit_log": [a.model_dump() for a in self.audit_log[-50:]],
+                "history": [h.model_dump() for h in self.history[-20:]],
+                "last_updated": datetime.now(timezone.utc).isoformat()
+            }
+            tmp_path: Optional[str] = None
+            tmp_file = None
+            try:
+                tmp_file = tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=str(self.state_file.parent),
+                    prefix=".tmp_fl_state_",
+                    suffix=".json",
+                    delete=False,
+                )
+                tmp_path = tmp_file.name
+                json.dump(payload, tmp_file, indent=2)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+                tmp_file.close()
+                tmp_file = None
+                os.replace(tmp_path, self.state_file)
+                tmp_path = None
+            finally:
+                if tmp_file is not None:
+                    try:
+                        tmp_file.close()
+                    except Exception:
+                        pass
+                if tmp_path is not None and os.path.exists(tmp_path):
+                    try:
+                        os.unlink(tmp_path)
+                    except Exception:
+                        pass
 
     def _seed_initial_history(self) -> None:
         """Seeds realistic historical rounds demonstrating clinical verification."""
@@ -299,30 +340,31 @@ class FederatedCoordinator:
 
     def get_overview(self) -> Dict[str, Any]:
         """Provides full telemetry dashboard for clinical learning interface."""
-        return {
-            "current_round": self.current_round,
-            "status": "READY_FOR_LOCAL_TRAINING",
-            "weights": {
-                name: round(float(w), 4)
-                for name, w in zip(FEATURE_NAMES, self.global_model.weights)
-            },
-            "bias": round(float(self.global_model.bias), 4),
-            "privacy_guarantee": {
-                "framework": "Differentially Private Stochastic Gradient Descent (DP-SGD)",
-                "hipaa_safe_harbor_verified": True,
-                "zero_phi_retention": True,
-                "current_epsilon_spent": round(self.cumulative_epsilon_spent, 3),
-                "target_epsilon_cap": self.config.total_epsilon_cap,
-                "budget_utilized_percentage": round(
-                    (self.cumulative_epsilon_spent / self.config.total_epsilon_cap) * 100.0, 1
-                ),
-                "delta": self.config.target_delta,
-                "l2_clip_threshold": self.config.clip_norm,
-                "noise_multiplier_sigma": self.config.noise_multiplier
-            },
-            "recent_audit_log": [a.model_dump() for a in reversed(self.audit_log[-5:])],
-            "rounds_history": [h.model_dump() for h in reversed(self.history[-5:])]
-        }
+        with _STATE_LOCK:
+            return {
+                "current_round": self.current_round,
+                "status": "READY_FOR_LOCAL_TRAINING",
+                "weights": {
+                    name: round(float(w), 4)
+                    for name, w in zip(FEATURE_NAMES, self.global_model.weights)
+                },
+                "bias": round(float(self.global_model.bias), 4),
+                "privacy_guarantee": {
+                    "framework": "Differentially Private Stochastic Gradient Descent (DP-SGD)",
+                    "hipaa_safe_harbor_verified": True,
+                    "zero_phi_retention": True,
+                    "current_epsilon_spent": round(self.cumulative_epsilon_spent, 3),
+                    "target_epsilon_cap": self.config.total_epsilon_cap,
+                    "budget_utilized_percentage": round(
+                        (self.cumulative_epsilon_spent / self.config.total_epsilon_cap) * 100.0, 1
+                    ),
+                    "delta": self.config.target_delta,
+                    "l2_clip_threshold": self.config.clip_norm,
+                    "noise_multiplier_sigma": self.config.noise_multiplier
+                },
+                "recent_audit_log": [a.model_dump() for a in reversed(self.audit_log[-5:])],
+                "rounds_history": [h.model_dump() for h in reversed(self.history[-5:])]
+            }
 
     def train_local_model_step(
         self,
@@ -365,76 +407,77 @@ class FederatedCoordinator:
             grad_w, grad_b, num_samples=num_cases
         )
 
-        # 3. Compute privacy budget spent
-        eps_increment = 0.18
-        self.cumulative_epsilon_spent = min(
-            self.config.total_epsilon_cap,
-            self.cumulative_epsilon_spent + eps_increment
-        )
+        # 3. Compute privacy budget spent & update state under lock
+        with _STATE_LOCK:
+            eps_increment = 0.18
+            self.cumulative_epsilon_spent = min(
+                self.config.total_epsilon_cap,
+                self.cumulative_epsilon_spent + eps_increment
+            )
 
-        # 4. Federated Aggregation: Update consensus weights with learning rate eta=0.05
-        learning_rate = 0.05
-        self.global_model.weights -= learning_rate * noisy_grad_w
-        self.global_model.bias -= learning_rate * noisy_grad_b
+            # 4. Federated Aggregation: Update consensus weights with learning rate eta=0.05
+            learning_rate = 0.05
+            self.global_model.weights -= learning_rate * noisy_grad_w
+            self.global_model.bias -= learning_rate * noisy_grad_b
 
-        # 5. Create cryptographic proof hash (SHA256 of privatized weights without PHI)
-        proof_payload = f"{doctor_id}:{self.current_round}:{eps_increment}:{noisy_grad_w.tolist()}".encode()
-        proof_hash = hashlib.sha256(proof_payload).hexdigest()[:16]
+            # 5. Create cryptographic proof hash (SHA256 of privatized weights without PHI)
+            proof_payload = f"{doctor_id}:{self.current_round}:{eps_increment}:{noisy_grad_w.tolist()}".encode()
+            proof_hash = hashlib.sha256(proof_payload).hexdigest()[:16]
 
-        audit_entry = PrivacyAuditEntry(
-            audit_id=f"DP_AUDIT_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
-            timestamp=datetime.now(timezone.utc).isoformat(),
-            doctor_id=doctor_id,
-            doctor_name=doctor_name,
-            cases_trained=num_cases,
-            l2_grad_norm_before_clip=round(pre_norm, 4),
-            l2_grad_norm_after_clip=round(post_norm, 4),
-            noise_sigma=round(self.config.noise_multiplier * self.config.clip_norm, 4),
-            epsilon_spent=round(eps_increment, 3),
-            delta=self.config.target_delta,
-            status="COMMITTED_DP_COMPLIANT",
-            privacy_proof_hash=proof_hash
-        )
-        self.audit_log.append(audit_entry)
+            audit_entry = PrivacyAuditEntry(
+                audit_id=f"DP_AUDIT_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                doctor_id=doctor_id,
+                doctor_name=doctor_name,
+                cases_trained=num_cases,
+                l2_grad_norm_before_clip=round(pre_norm, 4),
+                l2_grad_norm_after_clip=round(post_norm, 4),
+                noise_sigma=round(self.config.noise_multiplier * self.config.clip_norm, 4),
+                epsilon_spent=round(eps_increment, 3),
+                delta=self.config.target_delta,
+                status="COMMITTED_DP_COMPLIANT",
+                privacy_proof_hash=proof_hash
+            )
+            self.audit_log.append(audit_entry)
 
-        # Update round history
-        round_entry = FederatedTrainingRound(
-            round_id=self.current_round,
-            started_at=datetime.now(timezone.utc).isoformat(),
-            completed_at=datetime.now(timezone.utc).isoformat(),
-            participating_doctors=[doctor_id],
-            cases_aggregated=num_cases,
-            mean_training_loss=round(loss, 4),
-            consensus_accuracy=round(min(99.4, 94.0 + (self.current_round * 0.8)), 1),
-            total_epsilon_spent=round(self.cumulative_epsilon_spent, 3)
-        )
-        self.history.append(round_entry)
-        self.current_round += 1
+            # Update round history
+            round_entry = FederatedTrainingRound(
+                round_id=self.current_round,
+                started_at=datetime.now(timezone.utc).isoformat(),
+                completed_at=datetime.now(timezone.utc).isoformat(),
+                participating_doctors=[doctor_id],
+                cases_aggregated=num_cases,
+                mean_training_loss=round(loss, 4),
+                consensus_accuracy=round(min(99.4, 94.0 + (self.current_round * 0.8)), 1),
+                total_epsilon_spent=round(self.cumulative_epsilon_spent, 3)
+            )
+            self.history.append(round_entry)
+            self.current_round += 1
 
-        self._save_state()
+            self._save_state()
 
-        logger.info(
-            f"Completed local DP training step for {doctor_name}. "
-            f"Cases={num_cases}, PreNorm={pre_norm:.3f}, PostNorm={post_norm:.3f}, "
-            f"EpsSpent={eps_increment:.3f}, TotalEps={self.cumulative_epsilon_spent:.3f}"
-        )
+            logger.info(
+                f"Completed local DP training step for {doctor_name}. "
+                f"Cases={num_cases}, PreNorm={pre_norm:.3f}, PostNorm={post_norm:.3f}, "
+                f"EpsSpent={eps_increment:.3f}, TotalEps={self.cumulative_epsilon_spent:.3f}"
+            )
 
-        return {
-            "status": "success",
-            "message": "Local training completed with mathematical Differential Privacy. Consensus model updated safely.",
-            "doctor_id": doctor_id,
-            "cases_trained": num_cases,
-            "loss": round(loss, 4),
-            "new_round": self.current_round,
-            "epsilon_consumed": round(eps_increment, 3),
-            "total_epsilon_spent": round(self.cumulative_epsilon_spent, 3),
-            "privacy_proof_hash": proof_hash,
-            "audit_id": audit_entry.audit_id,
-            "updated_model_weights": {
-                name: round(float(w), 4)
-                for name, w in zip(FEATURE_NAMES, self.global_model.weights)
+            return {
+                "status": "success",
+                "message": "Local training completed with mathematical Differential Privacy. Consensus model updated safely.",
+                "doctor_id": doctor_id,
+                "cases_trained": num_cases,
+                "loss": round(loss, 4),
+                "new_round": self.current_round,
+                "epsilon_consumed": round(eps_increment, 3),
+                "total_epsilon_spent": round(self.cumulative_epsilon_spent, 3),
+                "privacy_proof_hash": proof_hash,
+                "audit_id": audit_entry.audit_id,
+                "updated_model_weights": {
+                    name: round(float(w), 4)
+                    for name, w in zip(FEATURE_NAMES, self.global_model.weights)
+                }
             }
-        }
 
 
 # Global Singleton Coordinator
