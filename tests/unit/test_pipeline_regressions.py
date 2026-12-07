@@ -16,7 +16,7 @@ from acucalyx import pipeline as pipeline_module
 from acucalyx.pipeline import run_planning_pipeline
 from acucalyx.integrations.totalsegmentator_adapter import TotalSegmentatorAdapter
 
-FAST_CFG = {"monte_carlo_samples": 20}
+FAST_CFG = {"monte_carlo_samples": 20, "allow_heuristic_anatomy": True}
 
 
 @pytest.fixture
@@ -30,9 +30,9 @@ def small_phantom_nifti(tmp_path):
 
 
 def test_pipeline_accepts_config_none(small_phantom_nifti, tmp_path):
-    """`config=None` (the documented default) must not raise AttributeError."""
+    """`config=None` (the documented default) must not raise AttributeError and fails closed on heuristic anatomy."""
     res = run_planning_pipeline(small_phantom_nifti, tmp_path / "out", side="left", config=None)
-    assert res.status == "SUCCESS"
+    assert res.status == "NO_PLAN_UNSUPPORTED_ANATOMY"
 
 
 def test_stone_detection_is_never_run_unmasked(small_phantom_nifti, tmp_path, monkeypatch):

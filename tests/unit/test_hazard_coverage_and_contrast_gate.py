@@ -16,7 +16,7 @@ from acucalyx.pipeline import run_planning_pipeline, segment_heuristic_anatomy
 from acucalyx.planning.pareto_optimizer import PlanStatus, optimize_pcnl_access_candidates
 from tests.phantom.phantom_generator import generate_synthetic_pcnl_phantom, save_phantom_to_nifti
 
-FAST_CFG = {"monte_carlo_samples": 10}
+FAST_CFG = {"monte_carlo_samples": 10, "allow_heuristic_anatomy": True}
 
 
 @pytest.fixture
@@ -153,9 +153,15 @@ def test_all_required_hazards_missing_never_fabricates_50mm(phantom_nifti, tmp_p
     assert all(c.confidence_tier == "LOW" for c in captured_candidates)
 
 
-@pytest.mark.parametrize("override_key", ["demo_mode", "allow_missing_hazards"])
+@pytest.mark.parametrize(
+    "override_cfg",
+    [
+        {"demo_mode": True},
+        {"allow_missing_hazards": True, "allow_heuristic_anatomy": True},
+    ],
+)
 def test_missing_hazard_override_logs_warning_and_allows_planning(
-    phantom_nifti, tmp_path, monkeypatch, caplog, override_key
+    phantom_nifti, tmp_path, monkeypatch, caplog, override_cfg
 ):
     """
     demo_mode=True or allow_missing_hazards=True with a missing required hazard logs a
@@ -168,12 +174,13 @@ def test_missing_hazard_override_logs_warning_and_allows_planning(
 
     monkeypatch.setattr(pipeline_module, "segment_heuristic_anatomy", seg_without_colon)
 
+    out_name = "demo_mode" if override_cfg.get("demo_mode") else "allow_missing_hazards"
     with caplog.at_level(logging.WARNING, logger="acucalyx.pipeline"):
         res = run_planning_pipeline(
             phantom_nifti,
-            tmp_path / f"out_{override_key}",
+            tmp_path / f"out_{out_name}",
             side="left",
-            config={override_key: True, **FAST_CFG},
+            config={**override_cfg, "monte_carlo_samples": 10},
         )
 
     assert res.missing_hazards == ["colon"]

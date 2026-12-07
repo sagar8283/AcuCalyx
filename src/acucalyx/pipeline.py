@@ -650,6 +650,37 @@ def run_planning_pipeline(
             )
             anatomy_supported = False
 
+    # Provenance-based anatomy support check (fail closed on heuristic fallback or missing provenance)
+    required_prov_labels = [
+        (OrganLabel.KIDNEY_LEFT if side.lower() == "left" else OrganLabel.KIDNEY_RIGHT).value,
+        OrganLabel.COLON.value,
+    ]
+    rib_prov_labels = (
+        [OrganLabel.RIB_LEFT_11.value, OrganLabel.RIB_LEFT_12.value]
+        if side.lower() == "left"
+        else [OrganLabel.RIB_RIGHT_11.value, OrganLabel.RIB_RIGHT_12.value]
+    )
+    has_missing_prov = any(
+        lbl not in anatomy_masks.provenance for lbl in required_prov_labels
+    ) or not any(lbl in anatomy_masks.provenance for lbl in rib_prov_labels)
+    has_heuristic_prov = any(
+        p.segmentation_status == "HEURISTIC_FALLBACK"
+        for p in anatomy_masks.provenance.values()
+    )
+    allow_heuristic_anatomy = bool(cfg.get("allow_heuristic_anatomy", False)) or bool(demo_mode)
+    if has_missing_prov or has_heuristic_prov:
+        if allow_heuristic_anatomy:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "proceeding because allow_heuristic_anatomy or demo_mode is enabled."
+            )
+        else:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "failing closed with NO_PLAN_UNSUPPORTED_ANATOMY."
+            )
+            anatomy_supported = False
+
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
 
