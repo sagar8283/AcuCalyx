@@ -73,6 +73,10 @@ from acucalyx.reports.planning_report import generate_preoperative_planning_pdf
 
 logger = logging.getLogger("acucalyx.pipeline")
 
+# Maximum allowable Monte Carlo collision probability per hazard.
+# Clinical reviewer to confirm threshold.
+DEFAULT_MAX_COLLISION_PROBABILITY = 0.05
+
 
 def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
     """Derives an independent deterministic 64-bit RNG seed per (candidate, hazard)."""
@@ -97,6 +101,7 @@ class PlanningPipelineResult:
     output_dir: Path
     status: str  # 'SUCCESS', 'GATE_REJECTED', 'PARTIAL'
     missing_hazards: List[str] = field(default_factory=list)
+    excluded_for_uncertainty: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class SegmentationMethod(str, Enum):
@@ -476,6 +481,7 @@ def run_planning_pipeline(
             output_dir=out_path,
             status="GATE_REJECTED",
             missing_hazards=[],
+            excluded_for_uncertainty=[],
         )
 
     # -------------------------------------------------------------
@@ -811,6 +817,41 @@ def run_planning_pipeline(
             cand_assessments.append(mc_pl)
         monte_carlo_assessments[cand.candidate_id] = cand_assessments
 
+    # Post-Monte Carlo uncertainty gate: exclude survivors exceeding max collision probability
+    max_collision_prob = float(cfg.get("max_collision_probability", DEFAULT_MAX_COLLISION_PROBABILITY))
+    excluded_for_uncertainty: List[Dict[str, Any]] = []
+    if top_candidates:
+        surviving_after_mc: List[CandidateTrajectory] = []
+        for cand in top_candidates:
+            cand_mc = monte_carlo_assessments.get(cand.candidate_id, [])
+            exceeding = [a for a in cand_mc if a.collision_probability > max_collision_prob]
+            if exceeding:
+                worst = max(exceeding, key=lambda a: a.collision_probability)
+                excluded_for_uncertainty.append({
+                    "candidate_id": cand.candidate_id,
+                    "hazard_name": worst.hazard_name,
+                    "collision_probability": float(worst.collision_probability),
+                    "max_collision_probability": max_collision_prob,
+                    "reason": (
+                        f"Monte Carlo collision probability {worst.collision_probability:.4f} for "
+                        f"{worst.hazard_name} exceeds limit {max_collision_prob:.4f}"
+                    ),
+                })
+            else:
+                surviving_after_mc.append(cand)
+
+        if not surviving_after_mc:
+            logger.warning(
+                "Uncertainty gate excluded all %d Pareto survivor(s) (max_collision_probability=%.4f); "
+                "halting with NO_PLAN_UNCERTAINTY_EXCEEDED.",
+                len(top_candidates),
+                max_collision_prob,
+            )
+            plan_exec_status = PlanStatus.NO_PLAN_UNCERTAINTY_EXCEEDED.value
+            top_candidates = []
+        else:
+            top_candidates = surviving_after_mc
+
     # -------------------------------------------------------------
     # Step 9: Virtual Fluoroscopy Projection Simulation
     # -------------------------------------------------------------
@@ -965,6 +1006,17 @@ def run_planning_pipeline(
     with open(out_path / "uncertainty.json", "w") as f:
         json.dump(unc_data, f, indent=2)
 
+    with open(out_path / "uncertainty_exclusions.json", "w") as f:
+        json.dump(
+            {
+                "status": plan_exec_status,
+                "max_collision_probability": max_collision_prob,
+                "excluded_for_uncertainty": excluded_for_uncertainty,
+            },
+            f,
+            indent=2,
+        )
+
     logger.info(f"Pipeline successfully completed for case {case_id} -> {out_path}")
     return PlanningPipelineResult(
         case_id=case_id,
@@ -981,4 +1033,5 @@ def run_planning_pipeline(
         output_dir=out_path,
         status=plan_exec_status,
         missing_hazards=missing_hazards,
+        excluded_for_uncertainty=excluded_for_uncertainty,
     )
