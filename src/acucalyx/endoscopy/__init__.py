@@ -18,6 +18,7 @@ from acucalyx.endoscopy.instrument_registry import (
 from acucalyx.endoscopy.skeletonizer import (
     CALYX_ALIAS_MAP,
     normalize_calyx_id,
+    extract_centerline_from_mask,
     CenterlineNode,
     CrossSectionalGeometry,
     CenterlineEdge,
@@ -84,6 +85,7 @@ __all__ = [
     "M15_REFERENCE_PHANTOMS",
     "CALYX_ALIAS_MAP",
     "normalize_calyx_id",
+    "extract_centerline_from_mask",
     "CenterlineNode",
     "CrossSectionalGeometry",
     "CenterlineEdge",

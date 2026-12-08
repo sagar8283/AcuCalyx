@@ -10,12 +10,15 @@ Features:
 - Eliminates single-point pelvis centroid turning hub in favor of volumetric luminal navigation
 """
 
+from collections import deque
 from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
+
+from acucalyx.geometry.coordinates import SpatialOrientation
 
 
 CALYX_ALIAS_MAP: Dict[str, str] = {
@@ -65,6 +68,98 @@ def normalize_calyx_id(calyx_id: Any) -> str:
     if token.endswith("_CALYX"):
         token = token[:-6]
     return CALYX_ALIAS_MAP.get(token, text)
+
+
+def _bfs_farthest(start: int, adj: List[List[int]]) -> Tuple[int, List[int], int]:
+    """Runs BFS from start node; returns (farthest_node, parent_array, visited_count)."""
+    n = len(adj)
+    dist = [-1] * n
+    parent = [-1] * n
+    dist[start] = 0
+    q: deque = deque([start])
+    farthest = start
+    visited = 0
+    while q:
+        u = q.popleft()
+        visited += 1
+        if dist[u] > dist[farthest] or (dist[u] == dist[farthest] and u < farthest):
+            farthest = u
+        for v in adj[u]:
+            if dist[v] == -1:
+                dist[v] = dist[u] + 1
+                parent[v] = u
+                q.append(v)
+    return farthest, parent, visited
+
+
+def extract_centerline_from_mask(
+    lumen_mask: np.ndarray,
+    spatial_orientation: SpatialOrientation,
+    min_voxels: int = 10,
+) -> np.ndarray:
+    """
+    Extracts an ordered 3D centerline in physical LPS mm from a binary [row, col, slice]
+    lumen mask using 3D skeletonization and longest geodesic path ordering (with PCA-axis
+    projection fallback for disconnected components).
+
+    Fails closed by returning an empty (0, 3) float array if the mask is None, not 3D,
+    has fewer than `min_voxels` foreground voxels, or yields zero skeleton voxels.
+    """
+    if lumen_mask is None:
+        return np.empty((0, 3), dtype=float)
+    mask_arr = np.asarray(lumen_mask)
+    if mask_arr.ndim != 3:
+        return np.empty((0, 3), dtype=float)
+    mask_bool = mask_arr > 0
+    if int(np.sum(mask_bool)) < min_voxels:
+        return np.empty((0, 3), dtype=float)
+
+    from skimage.morphology import skeletonize
+
+    skel = skeletonize(mask_bool)
+    skel_pts = np.argwhere(skel)
+    if len(skel_pts) == 0:
+        return np.empty((0, 3), dtype=float)
+    if len(skel_pts) == 1:
+        return np.asarray(spatial_orientation.voxel_to_physical(skel_pts), dtype=float).reshape(-1, 3)
+
+    # Build 26-connectivity adjacency graph over skeleton voxels
+    coord_to_idx = {(int(p[0]), int(p[1]), int(p[2])): idx for idx, p in enumerate(skel_pts)}
+    n_pts = len(skel_pts)
+    adj: List[List[int]] = [[] for _ in range(n_pts)]
+    for idx, p in enumerate(skel_pts):
+        r, c, s = int(p[0]), int(p[1]), int(p[2])
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                for ds in (-1, 0, 1):
+                    if dr == 0 and dc == 0 and ds == 0:
+                        continue
+                    nb = coord_to_idx.get((r + dr, c + dc, s + ds))
+                    if nb is not None:
+                        adj[idx].append(nb)
+
+    endpoints = [i for i, nbrs in enumerate(adj) if len(nbrs) == 1]
+    seed_node = endpoints[0] if endpoints else 0
+    u_start, _, _ = _bfs_farthest(seed_node, adj)
+    u_end, parent, visited_count = _bfs_farthest(u_start, adj)
+
+    if visited_count == n_pts and u_start != u_end:
+        path_indices: List[int] = []
+        cur = u_end
+        while cur != -1:
+            path_indices.append(cur)
+            cur = parent[cur]
+        path_indices.reverse()
+        ordered_vox = skel_pts[path_indices]
+    else:
+        # Fallback for disconnected components: order by projection along principal axis
+        centered = skel_pts.astype(float) - np.mean(skel_pts, axis=0)
+        _, _, vt = np.linalg.svd(centered, full_matrices=False)
+        proj = centered @ vt[0]
+        ordered_vox = skel_pts[np.argsort(proj)]
+
+    phys_pts = np.asarray(spatial_orientation.voxel_to_physical(ordered_vox), dtype=float)
+    return phys_pts.reshape(-1, 3)
 
 
 @dataclass(frozen=True)
