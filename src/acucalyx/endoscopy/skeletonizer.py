@@ -18,6 +18,55 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 
 
+CALYX_ALIAS_MAP: Dict[str, str] = {
+    "LP": "LP",
+    "LOWER_POSTERIOR": "LP",
+    "LOWER_POLE_POSTERIOR": "LP",
+    "LOWER_POLE": "LP",
+    "LA": "LA",
+    "LOWER_ANTERIOR": "LA",
+    "LOWER_POLE_ANTERIOR": "LA",
+    "MP": "MP",
+    "MIDDLE_POSTERIOR": "MP",
+    "MID_POSTERIOR": "MP",
+    "MID_POLE_POSTERIOR": "MP",
+    "MID_POLE": "MP",
+    "MIDDLE_POLE": "MP",
+    "MIDDLE_POLE_POSTERIOR": "MP",
+    "INTERPOLAR_POSTERIOR": "MP",
+    "INTERPOLAR": "MP",
+    "MA": "MA",
+    "MIDDLE_ANTERIOR": "MA",
+    "MID_ANTERIOR": "MA",
+    "MID_POLE_ANTERIOR": "MA",
+    "MIDDLE_POLE_ANTERIOR": "MA",
+    "INTERPOLAR_ANTERIOR": "MA",
+    "UP": "UP",
+    "UPPER_POSTERIOR": "UP",
+    "UPPER_POLE_POSTERIOR": "UP",
+    "UPPER_POLE": "UP",
+    "UA": "UA",
+    "UPPER_ANTERIOR": "UA",
+    "UPPER_POLE_ANTERIOR": "UA",
+}
+
+
+def normalize_calyx_id(calyx_id: Any) -> str:
+    """
+    Normalizes calyx identifiers and descriptive aliases (Enum, case, whitespace,
+    hyphens/slashes, trailing '_calyx') to canonical short IDs ('LP', 'LA', 'MP',
+    'MA', 'UP', 'UA'). Unknown custom IDs are returned unchanged.
+    """
+    raw = getattr(calyx_id, "value", calyx_id)
+    text = str(raw).strip()
+    if not text:
+        return text
+    token = "_".join(text.replace("-", " ").replace("/", " ").split()).upper()
+    if token.endswith("_CALYX"):
+        token = token[:-6]
+    return CALYX_ALIAS_MAP.get(token, text)
+
+
 @dataclass(frozen=True)
 class CenterlineNode:
     """Topological node in collecting system graph."""
@@ -248,6 +297,8 @@ class CollectingSystemGraph:
         Extracts continuous 3D coordinate path traversing through the renal pelvis lumen
         from entered calyx to secondary target calyx.
         """
+        start_calyx_id = normalize_calyx_id(start_calyx_id)
+        target_calyx_id = normalize_calyx_id(target_calyx_id)
         if start_calyx_id == target_calyx_id:
             edge = self.edges.get(f"EDGE_{start_calyx_id}")
             return edge.points_lps_mm if edge else np.empty((0, 3))

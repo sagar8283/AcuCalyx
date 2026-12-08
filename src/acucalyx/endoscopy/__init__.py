@@ -16,6 +16,8 @@ from acucalyx.endoscopy.instrument_registry import (
     M15_REFERENCE_PHANTOMS,
 )
 from acucalyx.endoscopy.skeletonizer import (
+    CALYX_ALIAS_MAP,
+    normalize_calyx_id,
     CenterlineNode,
     CrossSectionalGeometry,
     CenterlineEdge,
@@ -80,6 +82,8 @@ __all__ = [
     "get_active_deflection",
     "STANDARD_ENDOSCOPES",
     "M15_REFERENCE_PHANTOMS",
+    "CALYX_ALIAS_MAP",
+    "normalize_calyx_id",
     "CenterlineNode",
     "CrossSectionalGeometry",
     "CenterlineEdge",

@@ -26,6 +26,7 @@ from acucalyx.endoscopy.skeletonizer import (
     CollectingSystemGraph,
     CalyxMorphometry,
     CenterlineEdge,
+    normalize_calyx_id,
 )
 
 
@@ -149,6 +150,8 @@ def evaluate_flexible_kinematic_reachability(
     4. Minimum bend radius: κ_max <= 1 / R_bend,min
     5. Anatomical evidence quality and uncertainty
     """
+    entered_calyx_id = normalize_calyx_id(entered_calyx_id)
+    target_calyx_id = normalize_calyx_id(target_calyx_id)
     target_calyx = graph.calyces[target_calyx_id]
     target_apex_pos = graph.nodes[target_calyx.apex_node_id].position_lps_mm
     cgroup = target_calyx.calyx_group
@@ -474,6 +477,7 @@ def evaluate_trajectory_reachability(
     Evaluates endoscopic reachability across all calyces in the collecting system
     for a specified percutaneous trajectory and validated instrument profile.
     """
+    entered_calyx_id = normalize_calyx_id(entered_calyx_id)
     scope = get_endoscope_profile(instrument_model_id)
     calyx_results: Dict[str, CalyxReachabilityResult] = {}
 
