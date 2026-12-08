@@ -1263,7 +1263,7 @@
           }
           if (card.mandatory_assumption_block) {
             const cleanAssumption = card.mandatory_assumption_block.replace('VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK: ', '');
-            document.getElementById('transfer-assumption-block').innerHTML = `<strong>VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK:</strong> ${cleanAssumption}`;
+            document.getElementById('transfer-assumption-block').innerHTML = `<strong>VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK:</strong> ${escapeHtml(cleanAssumption)}`;
           }
         }
         await loadRehearsalDrrImages();
