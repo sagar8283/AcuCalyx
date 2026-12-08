@@ -58,31 +58,38 @@ def extract_surface_voxels(mask: np.ndarray) -> np.ndarray:
 def compute_surface_distances(
     mask_pred: np.ndarray,
     mask_gt: np.ndarray,
-    spacing_mm: Tuple[float, float, float]
+    spacing_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
 ) -> Tuple[float, float]:
     """
-    Computes 95th percentile Hausdorff Distance (HD95) and Average Symmetric Surface Distance (ASSD).
+    Computes 95th percentile Hausdorff Distance (HD95) and Average Symmetric Surface Distance (ASSD)
+    in physical mm, with ``spacing_mm`` ordered as ``(row, col, slice)``.
+
+    HD95 is computed over the pooled symmetric surface-to-surface distances
+    (``np.percentile(np.concatenate([dist_p_to_g, dist_g_to_p]), 95)``) for backward
+    compatibility with existing validation benchmarks.
     """
-    if not np.any(mask_pred) or not np.any(mask_gt):
+    p_bin = mask_pred > 0
+    g_bin = mask_gt > 0
+    if not np.any(p_bin) or not np.any(g_bin):
         return 999.0, 999.0
 
-    p_surf = extract_surface_voxels(mask_pred)
-    g_surf = extract_surface_voxels(mask_gt)
+    p_surf = extract_surface_voxels(p_bin)
+    g_surf = extract_surface_voxels(g_bin)
 
     if len(p_surf) == 0 or len(g_surf) == 0:
         return 999.0, 999.0
 
-    # Scale to physical mm
+    # Scale to physical mm ([row, col, slice])
     scale = np.array(spacing_mm, dtype=np.float64)
     p_pts = p_surf * scale
     g_pts = g_surf * scale
 
-    # Subsample if surface points are extremely large (>5000) for performance
+    # Deterministic uniform subsampling across the full surface when points exceed 3000
     if len(p_pts) > 3000:
-        idx_p = np.random.choice(len(p_pts), 3000, replace=False)
+        idx_p = np.linspace(0, len(p_pts) - 1, 3000, dtype=int)
         p_pts = p_pts[idx_p]
     if len(g_pts) > 3000:
-        idx_g = np.random.choice(len(g_pts), 3000, replace=False)
+        idx_g = np.linspace(0, len(g_pts) - 1, 3000, dtype=int)
         g_pts = g_pts[idx_g]
 
     tree_g = spatial.cKDTree(g_pts)
@@ -96,6 +103,19 @@ def compute_surface_distances(
     assd = float(np.mean(all_distances))
 
     return hd95, assd
+
+
+def compute_hd95(
+    mask_pred: np.ndarray,
+    mask_gt: np.ndarray,
+    spacing_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    empty_penalty: float = 999.0,
+) -> float:
+    """Computes 95th percentile Hausdorff Distance (HD95) in physical mm."""
+    if not np.any(mask_pred > 0) or not np.any(mask_gt > 0):
+        return float(empty_penalty)
+    hd95, _ = compute_surface_distances(mask_pred, mask_gt, spacing_mm=spacing_mm)
+    return hd95
 
 
 # --- Tier B: Procedural Geometric Metrics ---
@@ -130,9 +150,9 @@ def clopper_pearson_upper_bound(failures: int, total: int, confidence: float = 0
     quantifies the maximum true failure rate at 95% confidence.
     """
     from scipy.stats import beta
-    if total <= 0:
+    if total <= 0 or failures >= total:
         return 1.0
-    if failures == 0:
+    if failures <= 0:
         # Exact one-sided formula when x = 0: 1 - (1 - alpha)^(1/n)
         alpha = 1.0 - confidence
         return float(1.0 - (alpha ** (1.0 / total)))
