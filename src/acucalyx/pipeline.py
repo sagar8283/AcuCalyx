@@ -49,6 +49,7 @@ from acucalyx.anatomy.segmentation import (
     AnatomicalCorridorMasks, OrganLabel, StructureProvenance,
     derive_pleural_reflection_envelope, derive_intercostal_neurovascular_risk_zone
 )
+from acucalyx.anatomy.qc import run_segmentation_qc, SegmentationQCResult
 from acucalyx.planning.entry_regions import (
     extract_body_surface_mask, sample_hierarchical_flank_points, FlankSkinPoint
 )
@@ -76,6 +77,16 @@ logger = logging.getLogger("acucalyx.pipeline")
 # Maximum allowable Monte Carlo collision probability per hazard.
 # Clinical reviewer to confirm threshold.
 DEFAULT_MAX_COLLISION_PROBABILITY = 0.05
+
+
+def _write_provenance_json(out_path: Path, provenance: CaseProvenanceRecord) -> None:
+    """Writes provenance.json with an additive provenance_hash_sha256 digest."""
+    prov_dict = asdict(provenance)
+    prov_dict["provenance_hash_sha256"] = hashlib.sha256(
+        json.dumps(prov_dict, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    with open(out_path / "provenance.json", "w") as f:
+        json.dump(prov_dict, f, indent=2)
 
 
 def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
@@ -454,11 +465,31 @@ def run_planning_pipeline(
     # Fail-closed check
     if not quality_gate.passed and not cfg.get("allow_marginal", False):
         logger.error(f"Image quality gate failed for {case_id}: {quality_gate.rejection_reasons}")
-        # Save quality.json and provenance.json
+        # Save quality.json, provenance.json, and pcs_visibility.json
+        quality_dict = asdict(quality_gate)
+        quality_dict["segmentation_qc"] = {}
         with open(out_path / "quality.json", "w") as f:
-            json.dump(asdict(quality_gate), f, indent=2)
-        with open(out_path / "provenance.json", "w") as f:
-            json.dump(asdict(provenance), f, indent=2)
+            json.dump(quality_dict, f, indent=2)
+        _write_provenance_json(out_path, provenance)
+        rejected_is_contrast = (
+            bool(quality_gate.is_contrast_enhanced)
+            if quality_gate.is_contrast_enhanced is not None
+            else bool(cfg.get("is_contrast_enhanced", False))
+        )
+        with open(out_path / "pcs_visibility.json", "w") as f:
+            json.dump(
+                {
+                    "state": "UNAVAILABLE",
+                    "reasons": list(quality_gate.rejection_reasons) or ["DICOM Quality Gate Rejected."],
+                    "is_contrast_enhanced": rejected_is_contrast,
+                    "confidence_score": 0.0,
+                    "fluid_cavity_volume_mm3": 0.0,
+                    "mean_internal_hu": 0.0,
+                    "allows_direct_puncture_lock": False,
+                },
+                f,
+                indent=2,
+            )
         return PlanningPipelineResult(
             case_id=case_id,
             provenance=provenance,
@@ -693,6 +724,44 @@ def run_planning_pipeline(
                 "failing closed with NO_PLAN_UNSUPPORTED_ANATOMY."
             )
             anatomy_supported = False
+
+    # Automated segmentation QC for kidney and hazard masks
+    kidney_label = OrganLabel.KIDNEY_LEFT if side.lower() == "left" else OrganLabel.KIDNEY_RIGHT
+    pleura_label = OrganLabel.PLEURAL_ENVELOPE_LEFT if side.lower() == "left" else OrganLabel.PLEURAL_ENVELOPE_RIGHT
+    nv_label = OrganLabel.INTERCOSTAL_NV_BUNDLE_LEFT if side.lower() == "left" else OrganLabel.INTERCOSTAL_NV_BUNDLE_RIGHT
+    empty_mask = np.zeros_like(volume_hu, dtype=bool)
+    qc_targets = [
+        (kidney_label, kidney_mask if kidney_mask is not None else empty_mask, kidney_label.value, True, False),
+        (OrganLabel.COLON, colon_mask if colon_mask is not None else empty_mask, "colon", True, True),
+        (pleura_label, pleura_mask if pleura_mask is not None else empty_mask, "pleural_recess", True, True),
+        ("rib_bone", ribs_mask if ribs_mask is not None else empty_mask, "rib_bone", True, True),
+    ]
+    for opt_lbl, opt_mask, opt_name in [
+        (OrganLabel.LIVER, liver_mask, "liver"),
+        (OrganLabel.SPLEEN, spleen_mask, "spleen"),
+        (nv_label, nv_mask, "intercostal_nv_bundle"),
+    ]:
+        if opt_mask is not None:
+            qc_targets.append((opt_lbl, opt_mask, opt_name, False, False))
+
+    segmentation_qc_results: Dict[str, SegmentationQCResult] = {}
+    for qc_lbl, qc_mask, qc_key, is_required, is_hazard in qc_targets:
+        qc_res = run_segmentation_qc(qc_lbl, qc_mask, spatial, ct_volume_hu=volume_hu)
+        segmentation_qc_results[qc_key] = qc_res
+        if not is_required:
+            continue
+        if "EMPTY_MASK" in qc_res.qc_flags or not qc_res.is_acceptable:
+            if (is_hazard and allow_missing_hazards) or demo_mode:
+                logger.warning("Segmentation QC unacceptable for %s (%s); overridden.", qc_key, qc_res.qc_flags)
+            else:
+                logger.warning("Segmentation QC failed for required %s (%s); failing closed.", qc_key, qc_res.qc_flags)
+                anatomy_supported = False
+        elif not qc_res.is_volume_plausible:
+            if allow_heuristic_anatomy:
+                logger.warning("Segmentation QC implausible volume for %s (%s); overridden.", qc_key, qc_res.qc_flags)
+            else:
+                logger.warning("Segmentation QC implausible volume for %s (%s); failing closed.", qc_key, qc_res.qc_flags)
+                anatomy_supported = False
 
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
@@ -936,11 +1005,27 @@ def run_planning_pipeline(
     # Step 12: Save Machine-Readable JSON Manifests
     # -------------------------------------------------------------
     logger.info("Saving JSON data packages...")
+    quality_dict = asdict(quality_gate)
+    quality_dict["segmentation_qc"] = {k: asdict(v) for k, v in segmentation_qc_results.items()}
     with open(out_path / "quality.json", "w") as f:
-        json.dump(asdict(quality_gate), f, indent=2)
+        json.dump(quality_dict, f, indent=2)
 
-    with open(out_path / "provenance.json", "w") as f:
-        json.dump(asdict(provenance), f, indent=2)
+    _write_provenance_json(out_path, provenance)
+
+    with open(out_path / "pcs_visibility.json", "w") as f:
+        json.dump(
+            {
+                "state": pcs_result.state.value,
+                "reasons": [pcs_result.clinical_notice],
+                "is_contrast_enhanced": is_contrast,
+                "confidence_score": round(float(pcs_result.confidence_score), 4),
+                "fluid_cavity_volume_mm3": round(float(pcs_result.fluid_cavity_volume_mm3), 2),
+                "mean_internal_hu": round(float(pcs_result.mean_internal_hu), 2),
+                "allows_direct_puncture_lock": bool(pcs_result.allows_direct_puncture_lock),
+            },
+            f,
+            indent=2,
+        )
 
     # Convert stones to serializable list
     stones_data = []
@@ -953,7 +1038,12 @@ def run_planning_pipeline(
             "bounding_box_span_mm": [round(float(s), 2) for s in m.bounding_box_span_mm],
             "tier": m.tier,
             "mean_hu": round(a.mean_hu, 1),
+            "median_hu": round(a.median_hu, 1),
             "peak_hu": round(a.peak_hu, 1),
+            "std_hu": round(a.std_hu, 1),
+            "min_hu": round(a.min_hu, 1),
+            "fraction_low_under_500hu": round(a.fraction_low_under_500hu, 3),
+            "fraction_intermediate_500_1000hu": round(a.fraction_intermediate_500_1000hu, 3),
             "fraction_high_over_1000hu": round(a.fraction_high_over_1000hu, 3),
             "composition_inference": a.composition_inference
         })

@@ -140,6 +140,9 @@ def run_segmentation_qc(
         base_score -= 0.25
     if void_vol_mm3 > 5000.0:
         base_score -= 0.15
+    # Fold boundary gradient sharpness into quality score (smooth penalty up to -0.20 below 30 HU/voxel)
+    if sharpness < 30.0:
+        base_score -= 0.20 * (1.0 - max(sharpness, 0.0) / 30.0)
 
     q_score = float(np.clip(base_score, 0.0, 1.0))
     is_acceptable = q_score >= 0.50
