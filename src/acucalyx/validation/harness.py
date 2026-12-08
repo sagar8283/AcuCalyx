@@ -63,6 +63,10 @@ def compute_surface_distances(
     """
     Computes 95th percentile Hausdorff Distance (HD95) and Average Symmetric Surface Distance (ASSD)
     in physical mm, with ``spacing_mm`` ordered as ``(row, col, slice)``.
+
+    HD95 is computed over the pooled symmetric surface-to-surface distances
+    (``np.percentile(np.concatenate([dist_p_to_g, dist_g_to_p]), 95)``) for backward
+    compatibility with existing validation benchmarks.
     """
     p_bin = mask_pred > 0
     g_bin = mask_gt > 0
@@ -80,13 +84,13 @@ def compute_surface_distances(
     p_pts = p_surf * scale
     g_pts = g_surf * scale
 
-    # Deterministic uniform subsampling when surface points exceed 3000
+    # Deterministic uniform subsampling across the full surface when points exceed 3000
     if len(p_pts) > 3000:
-        step_p = max(1, len(p_pts) // 3000)
-        p_pts = p_pts[::step_p][:3000]
+        idx_p = np.linspace(0, len(p_pts) - 1, 3000, dtype=int)
+        p_pts = p_pts[idx_p]
     if len(g_pts) > 3000:
-        step_g = max(1, len(g_pts) // 3000)
-        g_pts = g_pts[::step_g][:3000]
+        idx_g = np.linspace(0, len(g_pts) - 1, 3000, dtype=int)
+        g_pts = g_pts[idx_g]
 
     tree_g = spatial.cKDTree(g_pts)
     dist_p_to_g, _ = tree_g.query(p_pts)

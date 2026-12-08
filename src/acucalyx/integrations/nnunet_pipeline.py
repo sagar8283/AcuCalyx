@@ -150,6 +150,9 @@ class NnunetPipelineManager:
     def compute_hd95(pred_mask: np.ndarray, ref_mask: np.ndarray, spacing_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> float:
         """
         Computes 95th percentile Hausdorff Distance (HD95) in physical millimeters.
+
+        ``spacing_mm`` follows AcuCalyx ``(row, col, slice)`` voxel axis order
+        (where ``spacing_mm[2]`` is slice thickness).
         """
         return canonical_compute_hd95(
             pred_mask,

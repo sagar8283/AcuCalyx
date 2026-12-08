@@ -84,6 +84,26 @@ def test_surface_distances_deterministic_on_large_surfaces():
     assert res_1 == res_2
 
 
+def test_surface_subsampling_3001_to_5999_detects_tail_protrusion():
+    """Surfaces with 3001..5999 voxels must subsample uniformly across the entire surface, not truncate tail rows."""
+    ref = np.zeros((56, 36, 36), dtype=np.uint8)
+    ref[4:30, 5:31, 5:31] = 1  # 26x26x26 cube -> 3752 surface voxels
+
+    pred = ref.copy()
+    # Add a 15 mm protrusion on the high-row face (ordered past index 3000 in argwhere output)
+    pred[30:45, 11:25, 11:25] = 1
+
+    n_ref_surf = len(extract_surface_voxels(ref))
+    n_pred_surf = len(extract_surface_voxels(pred))
+    assert 3001 <= n_ref_surf <= 5999
+    assert 3001 <= n_pred_surf <= 5999
+
+    hd95, assd = compute_surface_distances(pred, ref, spacing_mm=(1.0, 1.0, 1.0))
+    assert hd95 >= 10.0
+    assert assd > 0.0
+    assert compute_hd95(pred, ref, spacing_mm=(1.0, 1.0, 1.0)) == pytest.approx(hd95, abs=1e-6)
+
+
 def test_clopper_pearson_delegation_and_edge_cases():
     """All Clopper-Pearson entry points match canonical results and fail closed on k >= n."""
     for k, n, conf in [(0, 10, 0.95), (1, 50, 0.95), (3, 20, 0.90), (0, 0, 0.95)]:
