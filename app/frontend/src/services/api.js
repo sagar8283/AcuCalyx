@@ -39,6 +39,23 @@ class ApiService {
     return this.handleResponse(res);
   }
 
+  async patch(endpoint, body = {}, customHeaders = {}) {
+    const res = await fetch(`${this.baseUrl}${endpoint}`, {
+      method: 'PATCH',
+      headers: this.getHeaders(customHeaders),
+      body: JSON.stringify(body)
+    });
+    return this.handleResponse(res);
+  }
+
+  async delete(endpoint, customHeaders = {}) {
+    const res = await fetch(`${this.baseUrl}${endpoint}`, {
+      method: 'DELETE',
+      headers: this.getHeaders(customHeaders)
+    });
+    return this.handleResponse(res);
+  }
+
   async postFormData(endpoint, formData) {
     const headers = {};
     const token = authService.getToken();
@@ -93,7 +110,16 @@ class ApiService {
       }
       throw new Error(errorMsg);
     }
-    return res.json();
+    if (res.status === 204) {
+      return { status: 'deleted' };
+    }
+    const text = await res.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      return { raw: text };
+    }
   }
 }
 

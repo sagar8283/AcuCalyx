@@ -17,11 +17,13 @@ import { LandingView } from './views/LandingView.js';
 import { LoginView } from './views/LoginView.js';
 import { DashboardView } from './views/DashboardView.js';
 import { PatientDirectoryView } from './views/PatientDirectoryView.js';
+import { CaseDetailView } from './views/CaseDetailView.js';
 import { CockpitView } from './views/CockpitView.js';
 import { WorkbenchView } from './views/WorkbenchView.js';
 import { LearningView } from './views/LearningView.js';
 import { UsabilityView } from './views/UsabilityView.js';
 import { ValidationView } from './views/ValidationView.js';
+import { TeamView } from './views/TeamView.js';
 import { SettingsView } from './views/SettingsView.js';
 
 import { Router } from './router/Router.js';
@@ -60,11 +62,13 @@ class AcuCalyxApplication {
       login: new LoginView(this.doctorModal),
       dashboard: new DashboardView(),
       cases: new PatientDirectoryView(),
+      'case-detail': new CaseDetailView(),
       cockpit: new CockpitView(),
       workbench: new WorkbenchView(),
       learning: new LearningView(),
       usability: new UsabilityView(),
       validation: new ValidationView(),
+      team: new TeamView(),
       settings: new SettingsView()
     };
     this.views = views;

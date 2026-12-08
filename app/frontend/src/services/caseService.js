@@ -97,7 +97,39 @@ class CaseService {
   }
 
   async getCaseProvenance(caseId) {
-    return api.get(`/api/cases/${caseId}/provenance`);
+    return api.get(`/api/cases/${encodeURIComponent(caseId)}/provenance`);
+  }
+
+  async getQuality(caseId) {
+    return api.get(`/api/cases/${encodeURIComponent(caseId)}/quality`);
+  }
+
+  async getStones(caseId) {
+    return api.get(`/api/cases/${encodeURIComponent(caseId)}/stones`);
+  }
+
+  async getNephrolithometry(caseId) {
+    return api.get(`/api/cases/${encodeURIComponent(caseId)}/nephrolithometry`);
+  }
+
+  async updateCase(caseId, payload) {
+    const res = await api.patch(`/api/cases/${encodeURIComponent(caseId)}`, payload);
+    this.notify('case_updated', res);
+    return res;
+  }
+
+  async deleteCase(caseId) {
+    const res = await api.delete(`/api/cases/${encodeURIComponent(caseId)}`);
+    if (this.currentCaseId === caseId) {
+      this.resetSession();
+    } else {
+      this.notify('case_deleted', { case_id: caseId });
+    }
+    return res;
+  }
+
+  async getAuditTrail(caseId) {
+    return api.get(`/api/cases/${encodeURIComponent(caseId)}/audit-trail`);
   }
 }
 

@@ -161,6 +161,25 @@ class AuthService {
     return this.currentDoctor;
   }
 
+  async listDoctors() {
+    const token = this.getToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch('/api/auth/doctors', { method: 'GET', headers });
+    if (res.status === 401 || res.status === 403) {
+      window.dispatchEvent(new CustomEvent('acucalyx:auth-required', {
+        detail: { status: res.status, url: '/api/auth/doctors', message: `Authentication required (${res.status})` }
+      }));
+      throw new Error(await this._extractErrorMessage(res, 'Could not load clinical team directory'));
+    }
+    if (!res.ok) {
+      throw new Error(await this._extractErrorMessage(res, 'Could not load clinical team directory'));
+    }
+    return res.json();
+  }
+
   async logout({ redirect = true } = {}) {
     const token = this.getToken();
     try {
