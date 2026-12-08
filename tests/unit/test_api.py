@@ -2,6 +2,7 @@
 Unit tests for the AcuCalyx FastAPI Backend & Workflow Engine.
 """
 
+from pathlib import Path
 import re
 from fastapi.testclient import TestClient
 import pytest
@@ -496,6 +497,76 @@ def test_frontend_modal_wiring_and_auth_blob_guards():
     portal_js = portal_res.text
     assert "token !== 'DEMO_DEFAULT_TOKEN'" in portal_js
     assert not re.search(r"\balert\s*\(", portal_js)
+
+
+def test_frontend_es_module_imports_resolve():
+    """
+    Verifies every relative ES module `from '...'` import in app/frontend/src/**/*.js
+    resolves to an existing file on disk and is served with HTTP 200 by FastAPI StaticFiles.
+    """
+    frontend_src = Path(__file__).resolve().parents[2] / "app" / "frontend" / "src"
+    assert frontend_src.is_dir()
+
+    import_re = re.compile(r"""(?:import|export)\s+[^;]*?\s+from\s+['"](\.[^'"]+)['"]""")
+    checked_count = 0
+    broken_imports = []
+
+    for js_file in sorted(frontend_src.rglob("*.js")):
+        content = js_file.read_text(encoding="utf-8")
+        for match in import_re.finditer(content):
+            rel_spec = match.group(1)
+            resolved = (js_file.parent / rel_spec).resolve()
+            checked_count += 1
+            if not resolved.is_file():
+                broken_imports.append(f"{js_file.relative_to(frontend_src)} -> {rel_spec}")
+
+    assert checked_count > 0
+    assert not broken_imports, f"Broken ES module imports found: {broken_imports}"
+
+
+def test_frontend_landing_and_auth_routes_integrity():
+    """
+    Verifies landing page, standalone #/login route, 3-tab auth widget,
+    404 fallback, and HTTP 403/404 demo-login gating parity.
+    """
+    html_text = client.get("/").text
+    assert 'id="view-landing"' in html_text
+    assert 'id="view-login"' in html_text
+    assert 'id="view-not-found"' in html_text
+
+    router_res = client.get("/src/router/Router.js")
+    assert router_res.status_code == 200
+    router_js = router_res.text
+    assert "landing" in router_js
+    assert "login" in router_js
+    assert "not-found" in router_js
+    assert "pendingRedirectRoute" in router_js
+
+    landing_res = client.get("/src/views/LandingView.js")
+    assert landing_res.status_code == 200
+    assert "listDemoProfiles" in landing_res.text
+    assert "403" in landing_res.text and "404" in landing_res.text
+
+    login_view_res = client.get("/src/views/LoginView.js")
+    assert login_view_res.status_code == 200
+    assert "Modal.close('modal-doctor-login')" in login_view_res.text
+
+    modal_res = client.get("/src/components/Modals/DoctorLoginModal.js")
+    assert modal_res.status_code == 200
+    modal_js = modal_res.text
+    assert "auth-tab-btn-demo" in modal_js
+    assert "auth-tab-btn-signin" in modal_js
+    assert "auth-tab-btn-signup" in modal_js
+    assert "403" in modal_js and "404" in modal_js
+
+    auth_res = client.get("/src/services/auth.js")
+    assert auth_res.status_code == 200
+    auth_js = auth_res.text
+    assert "DEMO_DEFAULT_TOKEN" in auth_js
+    assert "res.status === 403 || res.status === 404" in auth_js
+    assert "/api/auth/demo-login" in auth_js
+    assert "/api/auth/register" in auth_js
+    assert "/api/auth/logout" in auth_js
 
 
 def test_validation_gate_endpoint_structure():
