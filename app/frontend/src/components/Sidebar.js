@@ -25,8 +25,11 @@ export class Sidebar {
 
     // Wire fast doctor switch modal trigger
     document.getElementById('btn-switch-doctor')?.addEventListener('click', () => {
-      const modal = document.getElementById('modal-doctor-login');
-      if (modal) modal.style.display = 'flex';
+      if (typeof window.openAuthExperience === 'function') {
+        window.openAuthExperience('demo');
+      } else if (typeof window.portalOpenLogin === 'function') {
+        window.portalOpenLogin('demo');
+      }
     });
 
     // Note: #btn-toggle-clinical-sidebar is handled authoritatively by layout-manager.js

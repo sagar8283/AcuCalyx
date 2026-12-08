@@ -6,9 +6,9 @@
  *  - Tab 3: Sign Up (Physician self-registration with live password policy checklist)
  */
 
-import { authService } from '../services/auth.js';
-import { escapeHtml } from '../utils/dom.js';
-import { showToast } from '../components/Toast.js';
+import { authService } from '../../services/auth.js';
+import { escapeHtml } from '../../utils/dom.js';
+import { showToast } from '../Toast.js';
 import { Modal } from './Modal.js';
 
 const DEMO_CLINICIANS = [

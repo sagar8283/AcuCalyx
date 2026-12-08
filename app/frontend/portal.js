@@ -106,7 +106,12 @@
   };
 
   window.portalOpenLogin = function () {
+    const slot = document.getElementById('auth-modal-slot');
     const modal = document.getElementById('modal-doctor-login');
+    if (!slot || slot.children.length === 0) {
+      window.portalNavigateTo('login');
+      return;
+    }
     if (modal) modal.style.display = 'flex';
   };
 
