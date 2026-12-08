@@ -63,11 +63,23 @@ class CaseService {
   }
 
   async getCaseStatus(caseId) {
+    const switchedCase = this.currentCaseId !== caseId;
     const status = await api.get(`/api/cases/${caseId}/status`);
     this.currentCaseId = caseId;
     window.currentCaseId = caseId;
     this.currentMeta = status;
     window.currentCaseMeta = status;
+    if (switchedCase) {
+      this.currentCandidates = [];
+      this.currentSelectedCandidateId = status.active_candidate_id || null;
+      if (typeof window !== 'undefined') {
+        window.currentCandidates = [];
+        window.selectedCandidateId = this.currentSelectedCandidateId;
+        window.activeTrajectoryId = this.currentSelectedCandidateId;
+      }
+    } else if (status.active_candidate_id) {
+      this.currentSelectedCandidateId = status.active_candidate_id;
+    }
     this.notify('case_selected', status);
     return status;
   }

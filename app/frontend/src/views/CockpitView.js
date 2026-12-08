@@ -29,11 +29,10 @@ export class CockpitView {
     }, 60);
 
     const caseId = caseService.currentCaseId || window.currentCaseId || null;
+    const metaMatches = caseId && caseService.currentMeta?.case_id === caseId;
     const candId = caseService.currentSelectedCandidateId
-      || caseService.currentMeta?.active_candidate_id
-      || caseService.currentMeta?.plan?.active_candidate_id
-      || (caseService.currentCandidates && caseService.currentCandidates[0]?.candidate_id)
-      || window.selectedCandidateId
+      || (metaMatches ? (caseService.currentMeta?.active_candidate_id || caseService.currentMeta?.plan?.active_candidate_id) : null)
+      || (metaMatches && caseService.currentCandidates?.length ? caseService.currentCandidates[0]?.candidate_id : null)
       || null;
     if (caseId && candId) {
       this.loadEndoscopyData(caseId, candId);
@@ -45,9 +44,15 @@ export class CockpitView {
     if (!tbody) return;
 
     try {
+      const isDemo = Boolean(
+        caseService.currentMeta?.is_demo
+        || window.currentCaseMeta?.is_demo
+        || String(caseId).startsWith('DEMO_')
+        || String(caseId).startsWith('CASE_SCENARIO_')
+      );
       const [reach, coverage] = await Promise.all([
-        endoscopyService.getTrajectoryReachability(caseId, candidateId).catch(() => null),
-        endoscopyService.getStoneCoverage(caseId, candidateId).catch(() => null)
+        endoscopyService.getTrajectoryReachability(caseId, candidateId, isDemo).catch(() => null),
+        endoscopyService.getStoneCoverage(caseId, candidateId, isDemo).catch(() => null)
       ]);
 
       let calycesRows = [];

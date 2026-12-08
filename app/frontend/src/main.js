@@ -138,7 +138,7 @@ class AcuCalyxApplication {
       this.router.navigate('cockpit');
     };
 
-    window.selectTrajectory = async (candId) => {
+    window.selectTrajectory = async (candId, options = {}) => {
       const caseId = caseService.currentCaseId || window.currentCaseId;
       if (!candId) return;
 
@@ -170,8 +170,9 @@ class AcuCalyxApplication {
         this.views.cockpit.loadEndoscopyData(caseId, candId);
       }
 
-      // 4. Persist selection via backend service
-      if (caseId) {
+      // 4. Persist selection via backend service only on explicit non-stale selection
+      const isStale = Boolean(caseService.currentMeta?.is_stale || window.currentCaseMeta?.is_stale);
+      if (caseId && options.persist !== false && !isStale) {
         try {
           await caseService.selectTrajectory(caseId, candId);
           showToast(`Selected access tract: ${candId}`, 'info');

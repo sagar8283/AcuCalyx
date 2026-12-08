@@ -529,11 +529,13 @@ export class CaseDetailView {
     });
 
     document.getElementById('btn-case-verify-u1')?.addEventListener('click', async () => {
-      if (typeof window.selectCase === 'function') {
-        await window.selectCase(caseId);
-      }
+      try {
+        await caseService.getCaseStatus(caseId);
+      } catch (_) {}
       if (typeof window.openLateralityModal === 'function') {
         window.openLateralityModal();
+      } else if (typeof window.openModal === 'function') {
+        window.openModal('modal-laterality');
       } else {
         const modal = document.getElementById('modal-laterality');
         if (modal) modal.style.display = 'flex';
@@ -541,11 +543,13 @@ export class CaseDetailView {
     });
 
     document.getElementById('btn-case-verify-u2')?.addEventListener('click', async () => {
-      if (typeof window.selectCase === 'function') {
-        await window.selectCase(caseId);
-      }
+      try {
+        await caseService.getCaseStatus(caseId);
+      } catch (_) {}
       if (typeof window.openPositionConfirmModal === 'function') {
         window.openPositionConfirmModal();
+      } else if (typeof window.openModal === 'function') {
+        window.openModal('modal-position-confirm');
       } else {
         const modal = document.getElementById('modal-position-confirm');
         if (modal) modal.style.display = 'flex';

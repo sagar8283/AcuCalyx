@@ -9,16 +9,19 @@ class EndoscopyService {
     return api.get(`/api/cases/${caseId}/endoscopy/instruments`);
   }
 
-  async getTrajectoryReachability(caseId, candidateId) {
-    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/reachability`);
+  async getTrajectoryReachability(caseId, candidateId, demoMode = false) {
+    const q = demoMode ? '?demo_mode=true' : '';
+    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/reachability${q}`);
   }
 
-  async getStoneCoverage(caseId, candidateId) {
-    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/stone-coverage`);
+  async getStoneCoverage(caseId, candidateId, demoMode = false) {
+    const q = demoMode ? '?demo_mode=true' : '';
+    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/stone-coverage${q}`);
   }
 
-  async getAccessCaliberProfiles(caseId, candidateId) {
-    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/access-caliber-profiles`);
+  async getAccessCaliberProfiles(caseId, candidateId, demoMode = false) {
+    const q = demoMode ? '?demo_mode=true' : '';
+    return api.get(`/api/cases/${caseId}/endoscopy/${candidateId}/access-caliber-profiles${q}`);
   }
 
   async getValidationGateReport(caseId) {
