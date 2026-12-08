@@ -78,6 +78,16 @@ logger = logging.getLogger("acucalyx.pipeline")
 DEFAULT_MAX_COLLISION_PROBABILITY = 0.05
 
 
+def _write_provenance_json(out_path: Path, provenance: CaseProvenanceRecord) -> None:
+    """Writes provenance.json with an additive provenance_hash_sha256 digest."""
+    prov_dict = asdict(provenance)
+    prov_dict["provenance_hash_sha256"] = hashlib.sha256(
+        json.dumps(prov_dict, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    with open(out_path / "provenance.json", "w") as f:
+        json.dump(prov_dict, f, indent=2)
+
+
 def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
     """Derives an independent deterministic 64-bit RNG seed per (candidate, hazard)."""
     digest = hashlib.sha256(f"{base_seed}:{candidate_id}:{hazard_name}".encode("utf-8")).digest()
@@ -454,11 +464,29 @@ def run_planning_pipeline(
     # Fail-closed check
     if not quality_gate.passed and not cfg.get("allow_marginal", False):
         logger.error(f"Image quality gate failed for {case_id}: {quality_gate.rejection_reasons}")
-        # Save quality.json and provenance.json
+        # Save quality.json, provenance.json, and pcs_visibility.json
         with open(out_path / "quality.json", "w") as f:
             json.dump(asdict(quality_gate), f, indent=2)
-        with open(out_path / "provenance.json", "w") as f:
-            json.dump(asdict(provenance), f, indent=2)
+        _write_provenance_json(out_path, provenance)
+        rejected_is_contrast = (
+            bool(quality_gate.is_contrast_enhanced)
+            if quality_gate.is_contrast_enhanced is not None
+            else bool(cfg.get("is_contrast_enhanced", False))
+        )
+        with open(out_path / "pcs_visibility.json", "w") as f:
+            json.dump(
+                {
+                    "state": "UNAVAILABLE",
+                    "reasons": list(quality_gate.rejection_reasons) or ["DICOM Quality Gate Rejected."],
+                    "is_contrast_enhanced": rejected_is_contrast,
+                    "confidence_score": 0.0,
+                    "fluid_cavity_volume_mm3": 0.0,
+                    "mean_internal_hu": 0.0,
+                    "allows_direct_puncture_lock": False,
+                },
+                f,
+                indent=2,
+            )
         return PlanningPipelineResult(
             case_id=case_id,
             provenance=provenance,
@@ -939,8 +967,22 @@ def run_planning_pipeline(
     with open(out_path / "quality.json", "w") as f:
         json.dump(asdict(quality_gate), f, indent=2)
 
-    with open(out_path / "provenance.json", "w") as f:
-        json.dump(asdict(provenance), f, indent=2)
+    _write_provenance_json(out_path, provenance)
+
+    with open(out_path / "pcs_visibility.json", "w") as f:
+        json.dump(
+            {
+                "state": pcs_result.state.value,
+                "reasons": [pcs_result.clinical_notice],
+                "is_contrast_enhanced": is_contrast,
+                "confidence_score": round(float(pcs_result.confidence_score), 4),
+                "fluid_cavity_volume_mm3": round(float(pcs_result.fluid_cavity_volume_mm3), 2),
+                "mean_internal_hu": round(float(pcs_result.mean_internal_hu), 2),
+                "allows_direct_puncture_lock": bool(pcs_result.allows_direct_puncture_lock),
+            },
+            f,
+            indent=2,
+        )
 
     # Convert stones to serializable list
     stones_data = []
