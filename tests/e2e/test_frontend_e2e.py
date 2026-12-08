@@ -526,8 +526,8 @@ async def _run_full_journey(base_url: str, browser_exe: str) -> None:
             })()
         """)
         await driver.wait_for("window.location.hash === '#/cases'")
-        deleted_card = await driver.evaluate(f"Boolean(document.querySelector('.patient-card[data-case-id=\"{disposable_case_id}\"]'))")
-        assert not deleted_card, "Deleted case should be removed from Patient Directory"
+        await driver.wait_for("document.getElementById('view-cases')?.classList.contains('active')")
+        await driver.wait_for(f"!document.querySelector('.patient-card[data-case-id=\"{disposable_case_id}\"]')")
 
         # 8. Settings Preferences & Sign Out -> Landing & Clean State
         await driver.evaluate("window.portalNavigateTo('settings')")
