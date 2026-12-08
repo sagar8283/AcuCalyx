@@ -200,9 +200,28 @@ def readiness_check():
     return {"status": "ready", "system": "AcuCalyx", "checks": checks}
 
 
+def _discover_case_capabilities(case_id: str, meta: Dict[str, Any]) -> tuple[bool, List[str]]:
+    """Checks whether source CT imaging and GLB meshes exist on disk for this case."""
+    has_imaging = False
+    mesh_stems: set[str] = set()
+    try:
+        has_imaging = resolve_case_input_path(case_id, meta).exists()
+        meshes_dir = get_case_dir(case_id) / "artifacts" / "meshes"
+        if meshes_dir.is_dir():
+            mesh_stems.update(p.stem for p in meshes_dir.glob("*.glb") if p.is_file())
+        if meta.get("is_demo", False):
+            preview_dir = BASE_DIR / "data" / "anatomical_preview"
+            if preview_dir.is_dir():
+                mesh_stems.update(p.stem for p in preview_dir.glob("*.glb") if p.is_file())
+    except Exception:
+        pass
+    return has_imaging, sorted(mesh_stems)
+
+
 def _build_case_summary_response(meta: Dict[str, Any], *, notice_override: Optional[str] = None) -> CaseSummaryResponse:
     """Constructs a consistent CaseSummaryResponse preserving demo and U1/U2 interlock status."""
     case_id = meta["case_id"]
+    has_imaging, available_meshes = _discover_case_capabilities(case_id, meta)
     return CaseSummaryResponse(
         case_id=case_id,
         state=CaseState(meta.get("state", "UPLOADED")),
@@ -223,6 +242,8 @@ def _build_case_summary_response(meta: Dict[str, Any], *, notice_override: Optio
         clinical_indication=meta.get("clinical_indication", "Lower pole nephrolithiasis"),
         scheduled_procedure_date=meta.get("scheduled_procedure_date"),
         privacy_status=meta.get("privacy_status", "RESTRICTED_ATTENDING_ONLY"),
+        has_imaging=has_imaging,
+        available_meshes=available_meshes,
         laterality_confirmation=meta.get("laterality_confirmation"),
         surgical_position_confirmation=meta.get("surgical_position_confirmation"),
     )

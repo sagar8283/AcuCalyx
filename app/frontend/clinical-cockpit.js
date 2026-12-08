@@ -371,7 +371,9 @@
         poseEl.style.color = poseConfirmed ? 'var(--accent-teal)' : '#a78bfa';
       }
 
-      mprViewer.setCase(caseId);
+      if (meta.has_imaging !== false) {
+        mprViewer.setCase(caseId);
+      }
       viewer3d.clearScene();
 
       // If already planned, fetch artifacts; otherwise load full anatomical baseline
@@ -470,22 +472,33 @@
       }
     }
 
-    async function loadAnatomicalMeshesOnly(caseId) {
-      const warnBadge = document.getElementById('synthetic-mesh-warning');
-      if (warnBadge) warnBadge.style.display = 'block';
+    async function loadAnatomyMeshes(caseId) {
+      const avail = Array.isArray(currentCaseMeta?.available_meshes)
+        ? new Set(currentCaseMeta.available_meshes)
+        : null;
+      const meshSpecs = [
+        ['kidney', 'kidney', 0.98, false],
+        ['renal_capsule', 'renal_capsule', 0.85, false],
+        ['medulla_pyramids', 'medulla_pyramids', 0.95, false],
+        ['collecting_system', 'collecting_system', 0.95, false],
+        ['renal_arteries', 'renal_arteries', 0.95, false],
+        ['renal_veins', 'renal_veins', 0.90, false],
+        ['renal_nerves', 'renal_nerves', 0.95, false],
+        ['nephron_unit', 'nephrons', 0.90, false],
+        ['stones', 'stones', 1.0, false],
+        ['renal_sinus_fat', 'renal_sinus_fat', 0.95, true],
+        ['colon', 'colon', 0.22, true],
+        ['ribs', 'ribs', 0.50, true]
+      ];
       viewer3d.clearScene();
-      await viewer3d.loadMesh(caseId, 'kidney', 'kidney', 0.98);
-      await viewer3d.loadMesh(caseId, 'renal_capsule', 'renal_capsule', 0.85);
-      await viewer3d.loadMesh(caseId, 'medulla_pyramids', 'medulla_pyramids', 0.95);
-      await viewer3d.loadMesh(caseId, 'collecting_system', 'collecting_system', 0.95);
-      await viewer3d.loadMesh(caseId, 'renal_arteries', 'renal_arteries', 0.95);
-      await viewer3d.loadMesh(caseId, 'renal_veins', 'renal_veins', 0.90);
-      await viewer3d.loadMesh(caseId, 'renal_nerves', 'renal_nerves', 0.95);
-      await viewer3d.loadMesh(caseId, 'nephron_unit', 'nephrons', 0.90);
-      await viewer3d.loadMesh(caseId, 'stones', 'stones', 1.0);
-      try { await viewer3d.loadMesh(caseId, 'renal_sinus_fat', 'renal_sinus_fat', 0.95); } catch(e) {}
-      try { await viewer3d.loadMesh(caseId, 'colon', 'colon', 0.22); } catch(e) {}
-      try { await viewer3d.loadMesh(caseId, 'ribs', 'ribs', 0.50); } catch(e) {}
+      for (const [stem, layerKey, opacity, optional] of meshSpecs) {
+        if (avail && !avail.has(stem)) continue;
+        if (optional) {
+          try { await viewer3d.loadMesh(caseId, stem, layerKey, opacity); } catch (e) {}
+        } else {
+          await viewer3d.loadMesh(caseId, stem, layerKey, opacity);
+        }
+      }
 
       // Synchronize layer visibility with checkboxes
       const organCheckboxMap = {
@@ -507,6 +520,12 @@
           viewer3d.setLayerVisibility(organKey, el.checked);
         }
       });
+    }
+
+    async function loadAnatomicalMeshesOnly(caseId) {
+      const warnBadge = document.getElementById('synthetic-mesh-warning');
+      if (warnBadge) warnBadge.style.display = 'block';
+      await loadAnatomyMeshes(caseId);
     }
 
     async function loadCaseArtifacts(caseId) {
@@ -552,40 +571,7 @@
           warnBadge.style.display = 'none';
         }
       }
-      viewer3d.clearScene();
-      await viewer3d.loadMesh(caseId, 'kidney', 'kidney', 0.98);
-      await viewer3d.loadMesh(caseId, 'renal_capsule', 'renal_capsule', 0.85);
-      await viewer3d.loadMesh(caseId, 'medulla_pyramids', 'medulla_pyramids', 0.95);
-      await viewer3d.loadMesh(caseId, 'collecting_system', 'collecting_system', 0.95);
-      await viewer3d.loadMesh(caseId, 'renal_arteries', 'renal_arteries', 0.95);
-      await viewer3d.loadMesh(caseId, 'renal_veins', 'renal_veins', 0.90);
-      await viewer3d.loadMesh(caseId, 'renal_nerves', 'renal_nerves', 0.95);
-      await viewer3d.loadMesh(caseId, 'nephron_unit', 'nephrons', 0.90);
-      await viewer3d.loadMesh(caseId, 'stones', 'stones', 1.0);
-      try { await viewer3d.loadMesh(caseId, 'renal_sinus_fat', 'renal_sinus_fat', 0.95); } catch(e) {}
-      try { await viewer3d.loadMesh(caseId, 'colon', 'colon', 0.22); } catch(e) {}
-      try { await viewer3d.loadMesh(caseId, 'ribs', 'ribs', 0.50); } catch(e) {}
-
-      // Synchronize layer visibility with checkboxes
-      const organCheckboxMap = {
-        'kidney': 'layer-kidney',
-        'renal_capsule': 'layer-capsule',
-        'medulla_pyramids': 'layer-pyramids',
-        'collecting_system': 'layer-collecting',
-        'renal_arteries': 'layer-arteries',
-        'renal_veins': 'layer-veins',
-        'renal_nerves': 'layer-nerves',
-        'nephrons': 'layer-nephrons',
-        'stones': 'layer-stones',
-        'colon': 'layer-colon',
-        'ribs': 'layer-ribs'
-      };
-      Object.entries(organCheckboxMap).forEach(([organKey, elId]) => {
-        const el = document.getElementById(elId);
-        if (el) {
-          viewer3d.setLayerVisibility(organKey, el.checked);
-        }
-      });
+      await loadAnatomyMeshes(caseId);
 
       // Trajectories
       currentCandidates.forEach((c, idx) => {

@@ -117,6 +117,8 @@ class CaseSummaryResponse(BaseModel):
     clinical_indication: Optional[str] = "Complex lower pole calculus (GSS II)"
     scheduled_procedure_date: Optional[str] = None
     privacy_status: Optional[str] = "RESTRICTED_ATTENDING_ONLY"
+    has_imaging: bool = False
+    available_meshes: List[str] = Field(default_factory=list)
     laterality_confirmation: Optional[Dict[str, Any]] = None
     surgical_position_confirmation: Optional[Dict[str, Any]] = None
 
