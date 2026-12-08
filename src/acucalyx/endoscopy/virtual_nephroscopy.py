@@ -25,6 +25,7 @@ from acucalyx.endoscopy.skeletonizer import (
     CenterlineNode,
     CenterlineEdge,
     compute_frenet_frame,
+    normalize_calyx_id,
 )
 from acucalyx.endoscopy.stone_coverage import StoneBurdenUnit
 
@@ -114,6 +115,8 @@ def generate_endoluminal_rehearsal_trajectory(
     from the percutaneous sheath tip into the entered calyx, through the renal pelvis,
     and navigating into the target secondary calyx.
     """
+    entered_calyx_id = normalize_calyx_id(entered_calyx_id)
+    target_calyx_id = normalize_calyx_id(target_calyx_id)
     scope = get_endoscope_profile(instrument_model_id)
     max_deflect = scope.get_max_deflection_deg(tool)
 

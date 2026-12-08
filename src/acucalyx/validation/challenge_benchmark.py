@@ -19,6 +19,7 @@ import numpy as np
 from scipy import stats
 
 from acucalyx.collecting_system.visibility_gate import PCSVisibilityState
+from acucalyx.validation.harness import clopper_pearson_upper_bound
 from acucalyx.planning.pareto_optimizer import (
     CandidateTrajectory,
     PlanEvaluationResult,
@@ -91,11 +92,7 @@ def calculate_clopper_pearson_1sided_upper(k: int, n: int, alpha: float = 0.05) 
     If k == 0:
         Upper = 1 - alpha^(1/n)
     """
-    if n <= 0:
-        return 1.0
-    if k == 0:
-        return float(1.0 - math.pow(alpha, 1.0 / n))
-    return float(stats.beta.ppf(1.0 - alpha, k + 1, n - k))
+    return clopper_pearson_upper_bound(failures=k, total=n, confidence=1.0 - alpha)
 
 
 def run_m12v_challenge_strata_benchmark() -> M12VBenchmarkReport:

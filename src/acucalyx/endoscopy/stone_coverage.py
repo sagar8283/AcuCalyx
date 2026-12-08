@@ -22,7 +22,7 @@ from acucalyx.endoscopy.reachability_engine import (
     ReachabilityStatus,
     TrajectoryReachabilityReport,
 )
-from acucalyx.endoscopy.skeletonizer import CollectingSystemGraph
+from acucalyx.endoscopy.skeletonizer import CollectingSystemGraph, normalize_calyx_id
 
 
 class StoneAccessClass(str, Enum):
@@ -129,6 +129,8 @@ def evaluate_geometric_stone_coverage(
 
     for s in stones:
         calyx_res = reachability_report.calyx_results.get(s.calyx_id)
+        if calyx_res is None:
+            calyx_res = reachability_report.calyx_results.get(normalize_calyx_id(s.calyx_id))
 
         # If stone has sub-regions (e.g. branched/staghorn calculus spanning multiple locations)
         if s.sub_regions and len(s.sub_regions) > 1:
@@ -148,7 +150,11 @@ def evaluate_geometric_stone_coverage(
                                 min_d = d
                                 sub_cid = cid
 
-                sub_res = reachability_report.calyx_results.get(sub_cid, calyx_res)
+                sub_res = reachability_report.calyx_results.get(sub_cid)
+                if sub_res is None:
+                    sub_res = reachability_report.calyx_results.get(normalize_calyx_id(sub_cid))
+                if sub_res is None:
+                    sub_res = calyx_res
                 if sub_res and sub_res.is_reachable:
                     sub_accessible_vol += sub_v
 

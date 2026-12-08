@@ -24,6 +24,7 @@ from scipy import stats
 
 from acucalyx.geometry.transforms import LineSegment3D
 from acucalyx.phantom.phantom_spec import MetrologyUncertaintyBudget
+from acucalyx.validation.harness import clopper_pearson_upper_bound
 
 
 class PunctureClassification(str, Enum):
@@ -144,15 +145,11 @@ def compute_exact_clopper_pearson_upper_bound(
     For k=0 events: p_upper = 1 - (1 - alpha)^(1/n)
     For k>0 events: Beta inverse CDF at confidence_level with (k+1, n-k) degrees of freedom.
     """
-    if n_trials <= 0:
-        return 1.0
-    if k_events == 0:
-        alpha = 1.0 - confidence_level
-        return float(1.0 - (alpha ** (1.0 / n_trials)))
-    if k_events >= n_trials:
-        return 1.0
-
-    return float(stats.beta.ppf(confidence_level, k_events + 1, n_trials - k_events))
+    return clopper_pearson_upper_bound(
+        failures=k_events,
+        total=n_trials,
+        confidence=confidence_level,
+    )
 
 
 class ProceduralAccuracyEvaluator:

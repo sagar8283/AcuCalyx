@@ -129,12 +129,14 @@ class PhantomMoldCADGenerator:
             step_size=step_size
         )
 
-        # Transform vertices from voxel space to continuous LPS physical patient space
-        # [x_mm, y_mm, z_mm] = origin + [i, j, k] * spacing
-        # Note: skimage marching_cubes returns coordinates matching array indexing
-        verts_lps = np.zeros_like(verts_vox, dtype=np.float64)
-        for i in range(3):
-            verts_lps[:, i] = spatial.origin[i] + verts_vox[:, i] * spatial.spacing[i]
+        # Transform vertices from [row, col, slice] voxel space to physical LPS mm via full affine
+        verts_lps = np.asarray(spatial.voxel_to_physical(verts_vox), dtype=np.float64)
+
+        # skimage.measure.marching_cubes emits clockwise (inward-normal) triangles in voxel space.
+        # Rectify to CCW outward winding first, then flip if the linear affine reverses orientation.
+        faces = faces[:, ::-1]
+        if float(np.linalg.det(spatial.affine_matrix[:3, :3])) < 0.0:
+            faces = faces[:, ::-1]
 
         return verts_lps, faces
 

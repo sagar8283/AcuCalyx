@@ -85,6 +85,8 @@ class BModeUltrasoundSimulator:
         volume_origin_mm: Tuple[float, float, float],
         probe_pose: UltrasoundProbePose,
         needle_trajectory: Optional[Tuple[np.ndarray, np.ndarray, float]] = None,
+        bone_mask: Optional[np.ndarray] = None,
+        calculus_mask: Optional[np.ndarray] = None,
     ) -> BModeSimulationResult:
         """
         Traces acoustic rays through CT volume, accumulating backscatter,
@@ -138,13 +140,18 @@ class BModeUltrasoundSimulator:
                 vx = int(round((px - ox) / dx))
 
                 # Check bounds
+                segmented_organ: Optional[str] = None
                 if 0 <= vz < dim_z and 0 <= vy < dim_y and 0 <= vx < dim_x:
                     hu = float(ct_volume[vz, vy, vx])
+                    if bone_mask is not None and bool(bone_mask[vz, vy, vx]):
+                        segmented_organ = "bone"
+                    elif calculus_mask is not None and bool(calculus_mask[vz, vy, vx]):
+                        segmented_organ = "calculus"
                 else:
                     # Outside volume - assume fat/soft tissue boundary
                     hu = -100.0
 
-                medium = classify_ct_voxel_to_acoustic_medium(hu)
+                medium = classify_ct_voxel_to_acoustic_medium(hu, segmented_organ=segmented_organ)
 
                 # Beam width spreading factor
                 # w(z) = w0 * sqrt(1 + ((z - z_focal) / z_R)^2)
@@ -307,12 +314,11 @@ class BModeUltrasoundSimulator:
                     if calyx_dist < 10.0:
                         base_val = 0.05
                         fluid_enhancement_found = True
+                    elif r > (stone_r - 8) and abs(c - stone_c) < 10:
+                        # Distal acoustic enhancement posterior to (and outside) the fluid-filled calyx
+                        base_val *= 1.3
                 else:
                     base_val = 0.25
-
-                # Distal fluid enhancement (posterior to calyx lumen)
-                if fluid_enhancement_found and (stone_r - 8) < r < stone_r and abs(c - stone_c) < 8:
-                    base_val *= 1.3
 
                 # Stone
                 if has_stone:
@@ -379,6 +385,8 @@ def generate_simulated_bmode_ultrasound(
     needle_trajectory: Optional[Tuple[np.ndarray, np.ndarray, float]] = None,
     has_stone: bool = True,
     has_needle: bool = True,
+    bone_mask: Optional[np.ndarray] = None,
+    calculus_mask: Optional[np.ndarray] = None,
 ) -> BModeSimulationResult:
     """Convenience helper to run simulated B-mode ultrasound on CT or synthetic phantom."""
     sim = BModeUltrasoundSimulator(probe=probe or CURVILINEAR_C5_2)
@@ -389,6 +397,8 @@ def generate_simulated_bmode_ultrasound(
             volume_origin_mm=volume_origin_mm,
             probe_pose=probe_pose,
             needle_trajectory=needle_trajectory,
+            bone_mask=bone_mask,
+            calculus_mask=calculus_mask,
         )
     return sim.simulate_synthetic_phantom(
         has_stone=has_stone,

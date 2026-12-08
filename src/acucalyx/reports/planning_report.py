@@ -74,6 +74,48 @@ class NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
+def extract_candidate_clearance_summary(candidate: CandidateTrajectory) -> Dict[str, Any]:
+    """
+    Extracts colon clearance, pleural risk status, and per-hazard clearance details
+    from a CandidateTrajectory without conflating min_effective_clearance_mm with colon.
+    """
+    evals = {h.hazard_name: h for h in candidate.hazard_evaluations}
+    if not evals:
+        colon_mm: Optional[float] = float(candidate.min_effective_clearance_mm)
+        colon_text = f"{candidate.min_effective_clearance_mm:.1f}mm (eff)"
+    elif "colon" in evals:
+        h_col = evals["colon"]
+        colon_mm = float(h_col.effective_clearance_mm)
+        colon_text = f"{colon_mm:.1f}mm (eff)"
+    else:
+        colon_mm = None
+        colon_text = "N/E"
+
+    rib_cls = str(getattr(candidate.access_rib_classification, "value", candidate.access_rib_classification))
+    pleural_eval = evals.get("pleural_recess")
+    pleural_at_risk = (
+        rib_cls.startswith("SUPRACOSTAL")
+        or (
+            pleural_eval is not None
+            and (pleural_eval.is_intersecting or pleural_eval.effective_clearance_mm <= 0.0)
+        )
+    )
+
+    hazard_details = [
+        f"{h.hazard_name}={h.effective_clearance_mm:.1f}mm"
+        + (" (INTERSECTING)" if h.is_intersecting else "")
+        for h in candidate.hazard_evaluations
+    ]
+
+    return {
+        "colon_clearance_mm": colon_mm,
+        "colon_clearance_text": colon_text,
+        "pleural_at_risk": pleural_at_risk,
+        "hazards_by_name": {k: float(v.effective_clearance_mm) for k, v in evals.items()},
+        "hazard_details_text": ", ".join(hazard_details) if hazard_details else "N/E",
+    }
+
+
 def generate_preoperative_planning_pdf(
     output_path: Path,
     provenance: CaseProvenanceRecord,
@@ -448,8 +490,9 @@ def generate_preoperative_planning_pdf(
     ]
 
     for c in candidates:
+        summary = extract_candidate_clearance_summary(c)
         pareto_badge = "<font color='#10B981'><b>YES</b></font>" if c.is_pareto_optimal else "<font color='#6B7280'>NO</font>"
-        pleural_badge = "<font color='#10B981'>Clear</font>" if c.access_rib_classification != "SUPRACOSTAL_11" else "<font color='#EF4444'>Risk</font>"
+        pleural_badge = "<font color='#EF4444'>Risk</font>" if summary["pleural_at_risk"] else "<font color='#10B981'>Clear</font>"
         
         # Format calyx target label honestly
         calyx_label = c.target_calyx_name
@@ -463,7 +506,7 @@ def generate_preoperative_planning_pdf(
             Paragraph(cand_id_label, body_style),
             Paragraph(calyx_label, body_style),
             Paragraph(f"{c.tract_length_mm:.1f} (M)", body_style),
-            Paragraph(f"{c.min_effective_clearance_mm:.1f}mm (eff)", body_style),
+            Paragraph(summary["colon_clearance_text"], body_style),
             Paragraph(pleural_badge, body_style),
             Paragraph(f"{c.reachable_stone_fraction*100:.0f}%", body_style),
             Paragraph("<font color='#6B7280'>N/E</font>", body_style),
@@ -490,11 +533,13 @@ def generate_preoperative_planning_pdf(
     justification_items = []
     for c in candidates:
         if c.is_pareto_optimal:
+            summary = extract_candidate_clearance_summary(c)
             is_act = (active_cand is not None and c.candidate_id == active_cand.candidate_id)
             tag = "<b>[ACTIVE] </b>" if is_act else ""
             just_text = (
                 f"{tag}<b>{c.candidate_id}:</b> Pareto-optimal trade-off. "
-                f"Tract length: {c.tract_length_mm:.1f}mm | Effective clearance: {c.min_effective_clearance_mm:.1f}mm | "
+                f"Tract length: {c.tract_length_mm:.1f}mm | Min effective clearance: {c.min_effective_clearance_mm:.1f}mm | "
+                f"Hazards: {summary['hazard_details_text']} | "
                 f"Stone coverage: {c.reachable_stone_fraction*100:.0f}% ({c.access_rib_classification}). "
                 f"Required scope deflection: {c.required_scope_deflection_deg:.1f}°."
             )
