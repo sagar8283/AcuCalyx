@@ -49,18 +49,10 @@ def compute_projected_motion_envelope(
     u_c, v_c, depth = pose.project_point_to_detector_px(target_lps_mm)
     center_2d = (u_c * scale_x, v_c * scale_y)
 
-    # 3D covariance matrix in LPS (diag: [ML, AP, CC])
-    # LPS: X=ML, Y=AP, Z=CC
-    cov_3d = np.diag([
-        (mediolateral_sigma_mm * confidence_factor) ** 2,
-        (anteroposterior_sigma_mm * confidence_factor) ** 2,
-        (craniocaudal_sigma_mm * confidence_factor) ** 2
-    ])
-
-    # Sample extreme excursion points along principal axes
-    dx = np.array([mediolateral_sigma_mm * confidence_factor, 0.0, 0.0])
-    dy = np.array([0.0, anteroposterior_sigma_mm * confidence_factor, 0.0])
-    dz = np.array([0.0, 0.0, craniocaudal_sigma_mm * confidence_factor])
+    # Sample +/- 1 sigma excursion points along principal LPS axes: X=ML, Y=AP, Z=CC
+    dx = np.array([mediolateral_sigma_mm, 0.0, 0.0])
+    dy = np.array([0.0, anteroposterior_sigma_mm, 0.0])
+    dz = np.array([0.0, 0.0, craniocaudal_sigma_mm])
 
     pts_3d = [
         target_lps_mm + dx, target_lps_mm - dx,
@@ -75,12 +67,13 @@ def compute_projected_motion_envelope(
 
     pts_2d_arr = np.array(pts_2d) - np.array(center_2d)
 
-    # 2D covariance from projected excursion points
-    cov_2d = np.cov(pts_2d_arr.T)
-    eigenvals, eigenvecs = np.linalg.eigh(cov_2d)
+    # 2D 1-sigma covariance from +/- axis pairs: 0.5 * sum_i p_i p_i^T = sum_axis p_axis p_axis^T
+    sigma2 = 0.5 * (pts_2d_arr.T @ pts_2d_arr)
+    eigenvals, eigenvecs = np.linalg.eigh(sigma2)
+    eigenvals = np.maximum(eigenvals, 0.0)
 
-    semi_major = float(np.sqrt(max(1.0, eigenvals[1]))) * 2.0
-    semi_minor = float(np.sqrt(max(1.0, eigenvals[0]))) * 2.0
+    semi_major = float(max(1.0, confidence_factor * np.sqrt(eigenvals[1])))
+    semi_minor = float(max(1.0, confidence_factor * np.sqrt(eigenvals[0])))
     angle_deg = float(np.degrees(np.arctan2(eigenvecs[1, 1], eigenvecs[0, 1])))
 
     advisory = (

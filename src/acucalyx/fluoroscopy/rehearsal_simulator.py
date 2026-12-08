@@ -16,7 +16,7 @@ Implements:
 from dataclasses import dataclass, field
 from enum import Enum
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from acucalyx.fluoroscopy.carm_profile import CArmProfile, PHILIPS_ZENITION_70
@@ -145,7 +145,9 @@ class PunctureRehearsalSimulator:
         target_zone: TargetFornicealZone,
         advancement_fraction: float,
         spatial: SpatialOrientation,
-        output_resolution: Tuple[int, int] = (512, 512)
+        output_resolution: Tuple[int, int] = (512, 512),
+        stone_centroids: Optional[Sequence[np.ndarray]] = None,
+        contact_radius_mm: float = 5.0,
     ) -> RehearsalState:
         """
         Computes 4-view synchronized surgical state at a specific advancement step.
@@ -164,15 +166,26 @@ class PunctureRehearsalSimulator:
         effective_tip = start_pt + eff_frac * (end_pt - start_pt)
         active_segment = LineSegment3D(start_point=start_pt, end_point=effective_tip)
 
-        # Determine anatomical progression milestone
+        # Determine anatomical progression milestone.
+        # Clinical reviewer to confirm CALCULUS_CONTACT semantics (frac >= 0.98 and contact_radius_mm gating).
         if frac <= 0.05:
             phase = AnatomicalProgressionPhase.SKIN_ENTRY
         elif frac < 0.85:
             phase = AnatomicalProgressionPhase.PARENCHYMAL_TUNNEL
+        elif frac >= 0.98 and (
+            stone_centroids is None
+            or (
+                len(stone_centroids) > 0
+                and min(
+                    float(np.linalg.norm(current_tip - np.asarray(c, dtype=float)))
+                    for c in stone_centroids
+                )
+                <= contact_radius_mm
+            )
+        ):
+            phase = AnatomicalProgressionPhase.CALCULUS_CONTACT
         elif target_zone.contains_point(current_tip):
             phase = AnatomicalProgressionPhase.PAPILLARY_TARGET_ZONE
-        elif frac >= 0.98:
-            phase = AnatomicalProgressionPhase.CALCULUS_CONTACT
         else:
             phase = AnatomicalProgressionPhase.COLLECTING_SYSTEM_LUMEN
 
