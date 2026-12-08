@@ -1,7 +1,7 @@
 /**
  * Generic Accessible Modal Controller
- * Enforces role="dialog", aria-modal="true", Tab focus trap, Escape closing,
- * and automatic focus restoration across all modal overlays.
+ * Enforces role="dialog", aria-modal="true", aria-labelledby support, Tab focus trap,
+ * background inertness (#app-shell), Escape closing, and focus restoration.
  */
 
 const FOCUSABLE_SELECTOR = [
@@ -16,6 +16,7 @@ const FOCUSABLE_SELECTOR = [
 export class Modal {
   static _openStack = [];
   static _previousFocusMap = new Map();
+  static _inertSnapshot = new Map();
   static _initialized = false;
 
   static getVisibleModals() {
@@ -26,8 +27,52 @@ export class Modal {
 
   static getFocusableElements(container) {
     return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
-      return el.offsetParent !== null && !el.disabled;
+      if (el.disabled) return false;
+      if (el.getClientRects().length === 0) return false;
+      const style = window.getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden';
     });
+  }
+
+  static _updateBackgroundInertness() {
+    const activeTopModal = Modal._openStack[Modal._openStack.length - 1] || null;
+    const isAnyModalOpen = Boolean(activeTopModal);
+
+    if (isAnyModalOpen) {
+      // Snapshot & mark non-modal body children (including #app-shell) inert
+      Array.from(document.body.children).forEach((child) => {
+        if (!(child instanceof HTMLElement)) return;
+        const tag = child.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE') return;
+        if (child.classList.contains('clinical-toast')) return;
+
+        if (child === activeTopModal) {
+          child.inert = false;
+          child.setAttribute('aria-hidden', 'false');
+          return;
+        }
+
+        if (!Modal._inertSnapshot.has(child)) {
+          Modal._inertSnapshot.set(child, {
+            inert: Boolean(child.inert),
+            ariaHidden: child.getAttribute('aria-hidden')
+          });
+        }
+        child.inert = true;
+        child.setAttribute('aria-hidden', 'true');
+      });
+    } else {
+      Modal._inertSnapshot.forEach((prev, el) => {
+        if (!document.contains(el)) return;
+        el.inert = Boolean(prev.inert);
+        if (prev.ariaHidden === null) {
+          el.removeAttribute('aria-hidden');
+        } else {
+          el.setAttribute('aria-hidden', prev.ariaHidden);
+        }
+      });
+      Modal._inertSnapshot.clear();
+    }
   }
 
   static _syncOpenedModal(el) {
@@ -35,6 +80,7 @@ export class Modal {
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-hidden', 'false');
+    el.inert = false;
 
     if (!Modal._openStack.includes(el)) {
       const prev = document.activeElement;
@@ -43,6 +89,8 @@ export class Modal {
       }
       Modal._openStack.push(el);
     }
+
+    Modal._updateBackgroundInertness();
 
     requestAnimationFrame(() => {
       const active = document.activeElement;
@@ -61,6 +109,8 @@ export class Modal {
     if (idx !== -1) {
       Modal._openStack.splice(idx, 1);
     }
+    Modal._updateBackgroundInertness();
+
     const prevFocus = Modal._previousFocusMap.get(el);
     Modal._previousFocusMap.delete(el);
     if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
@@ -104,7 +154,7 @@ export class Modal {
       });
     });
 
-    // Observe legacy style.display mutations so non-Modal.open() triggers also get focus trap + restore
+    // Observe legacy style.display mutations so non-Modal.open() triggers also get focus trap + inertness
     const observer = new MutationObserver((mutations) => {
       for (const mut of mutations) {
         const target = mut.target;

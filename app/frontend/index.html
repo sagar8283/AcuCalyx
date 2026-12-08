@@ -18,7 +18,7 @@
 </head>
 <body data-active-route="landing">
 
-  <div class="app-shell">
+  <div class="app-shell" id="app-shell">
     <!-- Clinical Navigation Sidebar -->
     <aside class="clinical-sidebar" id="clinical-sidebar" role="navigation" aria-label="Clinical Navigation">
       <div class="sidebar-brand">
@@ -202,7 +202,7 @@
           <button id="btn-new-demo" class="btn btn-sm" title="Generate analytical CT calibration phantom">
             + Demo
           </button>
-          <select id="scenario-select" class="case-select" style="width: 120px; max-width: 125px; background: rgba(59, 130, 246, 0.1); border-color: #3b82f6; color: #93c5fd; font-weight: 600;" onchange="loadSelectedScenario(this.value)" title="Load Benchmark Case Scenarios">
+          <select id="scenario-select" class="case-select" style="width: 120px; max-width: 125px; background: rgba(37, 99, 235, 0.1); border-color: var(--accent-blue); color: var(--accent-blue); font-weight: 600;" onchange="loadSelectedScenario(this.value)" title="Load Benchmark Case Scenarios">
             <option value="">Scenarios...</option>
             <option value="SCENARIO_01_LOWER_POLE">S1: Lower Pole</option>
             <option value="SCENARIO_02_RETRORENAL_COLON">S2: Colon Hazard</option>
@@ -226,10 +226,10 @@
           <button id="btn-provenance" class="btn btn-sm" title="Cryptographic SHA-256 Provenance Manifest">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> <span>Audit</span>
           </button>
-          <button id="btn-usability-study" class="btn btn-sm" style="background: rgba(168, 85, 247, 0.15); border: 1px solid #a855f7; color: #c084fc; font-weight: 600;" onclick="openUsabilityStudyModal()" title="IEC 62366-1 Formative Usability Pilot Walkthrough">
+          <button id="btn-usability-study" class="btn btn-sm" style="background: rgba(147, 51, 234, 0.12); border: 1px solid #9333ea; color: #7e22ce; font-weight: 600;" onclick="openUsabilityStudyModal()" title="IEC 62366-1 Formative Usability Pilot Walkthrough">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 2v7.31M14 2v7.31M8.5 2h7M14 9.3a6.5 6.5 0 1 1-4 0"/></svg> <span>Usability</span>
           </button>
-          <button id="btn-validation-gate" class="btn btn-sm" style="background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399; font-weight: 600;" onclick="openValidationGateModal()" title="Milestone M15-V CTU Multi-Reader & VMTK Benchmark Gate">
+          <button id="btn-validation-gate" class="btn btn-sm" style="background: rgba(4, 120, 87, 0.12); border: 1px solid var(--accent-teal); color: var(--accent-teal); font-weight: 600;" onclick="openValidationGateModal()" title="Milestone M15-V CTU Multi-Reader & VMTK Benchmark Gate">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>M15-V</span>
           </button>
         </div>
@@ -1420,7 +1420,7 @@
   </div> <!-- /app-shell -->
 
   <!-- Modal: Doctor Login & Multi-Tenant Switcher -->
-  <div id="modal-doctor-login" class="modal-overlay" role="dialog" aria-modal="true" style="display: none;">
+  <div id="modal-doctor-login" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-doctor-login-title" style="display: none;">
     <div class="modal-content" style="max-width: 520px; border-radius: 14px;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1428,7 +1428,7 @@
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
-          <span style="font-weight: 700;">Clinical Staff Access & Patient Vault</span>
+          <span id="modal-doctor-login-title" style="font-weight: 700;">Clinical Staff Access & Patient Vault</span>
         </div>
         <button class="btn btn-sm" id="btn-close-login-modal" aria-label="Close login modal" onclick="window.portalCloseLogin()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -1438,10 +1438,10 @@
   </div>
 
 <!-- Virtual Fluoroscopy Modal -->
-  <div id="modal-fluoroscopy" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-fluoroscopy" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-fluoroscopy-title">
     <div class="modal-content" style="width: 680px;">
       <div class="modal-header">
-        <span>Virtual Fluoroscopy C-Arm Simulation</span>
+        <span id="modal-fluoroscopy-title">Virtual Fluoroscopy C-Arm Simulation</span>
         <button class="btn" aria-label="Close fluoroscopy modal" onclick="document.getElementById('modal-fluoroscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -1484,11 +1484,11 @@
   </div>
 
   <!-- Milestone M14.5: Candidate Access Tract Comparison Matrix Modal -->
-  <div id="modal-comparison-matrix" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1050;">
+  <div id="modal-comparison-matrix" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-comparison-matrix-title" style="display: none; z-index: 1050;">
     <div class="modal-content" style="width: 1100px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: var(--accent-cyan);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Candidate Access Tract Comparison Matrix</span></span>
+          <span id="modal-comparison-matrix-title" style="font-size: 15px; font-weight: 700; color: var(--accent-cyan);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Candidate Access Tract Comparison Matrix</span></span>
           <span class="version-pill" style="background: rgba(2, 132, 199, 0.15); color: var(--accent-cyan); font-weight: 600;">WORKBENCH DECISION SUPPORT</span>
         </div>
         <button class="btn" aria-label="Close comparison matrix modal" onclick="document.getElementById('modal-comparison-matrix').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
@@ -1528,12 +1528,12 @@
   </div>
 
   <!-- Milestone M14.5: 1-Page Preoperative PCNL Access Planning Summary Card Modal -->
-  <div id="modal-summary-card" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1060;">
+  <div id="modal-summary-card" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-summary-card-title" style="display: none; z-index: 1060;">
     <div class="modal-content" style="width: 920px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #10b981;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <span>1-Page Preoperative PCNL Access Planning Summary Card</span></span>
-          <span class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;">SURGICAL TIME-OUT / CHART EXPORT</span>
+          <span id="modal-summary-card-title" style="font-size: 15px; font-weight: 700; color: var(--accent-teal);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> <span>1-Page Preoperative PCNL Access Planning Summary Card</span></span>
+          <span class="version-pill" style="background: rgba(4, 120, 87, 0.14); color: var(--accent-teal); font-weight: 600;">SURGICAL TIME-OUT / CHART EXPORT</span>
         </div>
         <div style="display: flex; gap: 8px;">
           <button class="btn btn-success" onclick="printSummaryCard()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> <span>Print / Save PDF</span></button>
@@ -1653,10 +1653,10 @@
   </div>
 
   <!-- Dual-Monitor Surgical Rehearsal Modal (Phase 5 / M3 & M4) -->
-  <div id="modal-rehearsal" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-rehearsal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-rehearsal-title">
     <div class="modal-content" style="width: 880px; max-width: 95vw;">
       <div class="modal-header">
-        <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg> <span>Dual-Monitor C-Arm & Multimodal Puncture Rehearsal Cockpit (Milestone M14)</span></span>
+        <span id="modal-rehearsal-title"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg> <span>Dual-Monitor C-Arm & Multimodal Puncture Rehearsal Cockpit (Milestone M14)</span></span>
         <button class="btn" aria-label="Close rehearsal modal" onclick="document.getElementById('modal-rehearsal').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -1878,10 +1878,10 @@
   </div>
 
   <!-- Phantom Metrology & CAD Package Modal (Protocol M3.1 & M3.2) -->
-  <div id="modal-phantom" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-phantom" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-phantom-title">
     <div class="modal-content" style="width: 780px; max-width: 95vw;">
       <div class="modal-header">
-        <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg> <span>Anthropomorphic Phantom Metrology & 3D Mold CAD (Phase 5 / M3)</span></span>
+        <span id="modal-phantom-title"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg> <span>Anthropomorphic Phantom Metrology & 3D Mold CAD (Phase 5 / M3)</span></span>
         <button class="btn" aria-label="Close phantom modal" onclick="document.getElementById('modal-phantom').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -1986,13 +1986,13 @@
   </div>
 
   <!-- Nephron Functional Unit Micro-3D Inspector Modal -->
-  <div id="modal-nephron-magnifier" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-nephron-magnifier" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-nephron-magnifier-title">
     <div class="modal-content" style="width: 920px; max-width: 95vw;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="display:inline-flex;align-items:center;color:#38bdf8;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg></span>
+          <span style="display:inline-flex;align-items:center;color:var(--accent-cyan);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg></span>
           <div>
-            <span style="color: #38bdf8; font-weight: 700; font-size: 14px;">Nephron Functional Unit — High-Resolution 3D Micro-Anatomy</span>
+            <span id="modal-nephron-magnifier-title" style="color: var(--accent-cyan); font-weight: 700; font-size: 14px;">Nephron Functional Unit — High-Resolution 3D Micro-Anatomy</span>
             <div style="font-size: 11px; color: var(--text-secondary); font-weight: normal; margin-top: 1px;">
               Direct microscopic structural inspection corresponding to the anatomical cross-section
             </div>
@@ -2083,10 +2083,10 @@
   </div>
 
   <!-- Manual Override Modal -->
-  <div id="modal-override" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-override" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-override-title">
     <div class="modal-content">
       <div class="modal-header">
-        <span>Clinician Manual Override</span>
+        <span id="modal-override-title">Clinician Manual Override</span>
         <button class="btn" aria-label="Close manual override modal" onclick="document.getElementById('modal-override').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -2114,10 +2114,10 @@
   </div>
 
   <!-- Laterality Verification Gate Modal (Interlock U1 / IEC 62366-1) -->
-  <div id="modal-laterality" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-laterality" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-laterality-title">
     <div class="modal-content" style="width: 580px;">
       <div class="modal-header">
-        <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> <span>Interlock U1: Pre-Puncture Laterality Verification Gate</span></span>
+        <span id="modal-laterality-title"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> <span>Interlock U1: Pre-Puncture Laterality Verification Gate</span></span>
         <button class="btn" aria-label="Close laterality verification modal" onclick="document.getElementById('modal-laterality').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -2179,10 +2179,10 @@
   </div>
 
   <!-- C-Arm Technician Communication Card & Verbal Readback Modal (Interlock U4) -->
-  <div id="modal-verbal-protocol" class="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal-verbal-protocol" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-verbal-protocol-title">
     <div class="modal-content" style="width: 760px; max-width: 95vw;">
       <div class="modal-header">
-        <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Interlock U4: C-Arm Technologist Communication Card & Closed-Loop Verbal Readback</span></span>
+        <span id="modal-verbal-protocol-title"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Interlock U4: C-Arm Technologist Communication Card & Closed-Loop Verbal Readback</span></span>
         <button class="btn" aria-label="Close verbal protocol modal" onclick="document.getElementById('modal-verbal-protocol').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
@@ -2259,12 +2259,12 @@
     </div>
   </div>
   <!-- Preoperative Planning PDF Report Modal (Horizon 1) -->
-  <div id="modal-pdf-report" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1070;">
+  <div id="modal-pdf-report" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-pdf-report-title" style="display: none; z-index: 1070;">
     <div class="modal-content" style="width: 950px; max-width: 96vw; height: 90vh; display: flex; flex-direction: column; padding: 16px;">
       <div class="modal-header" style="padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">AcuCalyx™ Preoperative Planning Report (2-Page Auditable PDF)</span>
-          <span class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">DECISION SUPPORT ONLY</span>
+          <span id="modal-pdf-report-title" style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">AcuCalyx™ Preoperative Planning Report (2-Page Auditable PDF)</span>
+          <span class="version-pill" style="background: rgba(4, 120, 87, 0.14); color: var(--accent-teal);">DECISION SUPPORT ONLY</span>
         </div>
         <button class="btn" aria-label="Close PDF report modal" onclick="document.getElementById('modal-pdf-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -2289,12 +2289,12 @@
   </div>
 
   <!-- Keyframe Lightbox Modal (Horizon 1) -->
-  <div id="modal-keyframe-lightbox" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
+  <div id="modal-keyframe-lightbox" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-keyframe-lightbox-title" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 1050px; max-width: 96vw; padding: 18px;">
       <div class="modal-header" style="padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">CT Needle Corridor & Projection Keyframes</span>
-          <span id="lightbox-cand-badge" class="version-pill" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa;">ACTIVE CANDIDATE</span>
+          <span id="modal-keyframe-lightbox-title" style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">CT Needle Corridor & Projection Keyframes</span>
+          <span id="lightbox-cand-badge" class="version-pill" style="background: rgba(37, 99, 235, 0.14); color: var(--accent-blue);">ACTIVE CANDIDATE</span>
         </div>
         <button class="btn" aria-label="Close keyframe lightbox modal" onclick="document.getElementById('modal-keyframe-lightbox').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -2322,16 +2322,16 @@
   </div>
 
   <!-- Milestone M14.5 / Horizon 2: Formative Usability Pilot Walkthrough Modal -->
-  <div id="modal-usability-study" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1070;">
+  <div id="modal-usability-study" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-usability-study-title" style="display: none; z-index: 1070;">
     <div class="modal-content" style="width: 1180px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #c084fc;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 2v7.31M14 2v7.31M8.5 2h7M14 9.3a6.5 6.5 0 1 1-4 0"/></svg> <span>Formative Usability Pilot Walkthrough (IEC 62366-1:2015)</span></span>
-          <span class="version-pill" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; font-weight: 600;">MILESTONE M14.5</span>
+          <span id="modal-usability-study-title" style="font-size: 15px; font-weight: 700; color: #7e22ce;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 2v7.31M14 2v7.31M8.5 2h7M14 9.3a6.5 6.5 0 1 1-4 0"/></svg> <span>Formative Usability Pilot Walkthrough (IEC 62366-1:2015)</span></span>
+          <span class="version-pill" style="background: rgba(147, 51, 234, 0.12); color: #7e22ce; font-weight: 600;">MILESTONE M14.5</span>
         </div>
         <div style="display: flex; gap: 8px;">
-          <button class="btn btn-sm" onclick="openDiscoveryGuideModal()" style="border-color: #6366f1; color: #a5b4fc;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Discovery Guide</span></button>
-          <button class="btn btn-sm" onclick="openUsabilityReportModal()" style="border-color: #10b981; color: #6ee7b7;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Cohort Report</span></button>
+          <button class="btn btn-sm" onclick="openDiscoveryGuideModal()" style="border-color: #4f46e5; color: #4338ca;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Discovery Guide</span></button>
+          <button class="btn btn-sm" onclick="openUsabilityReportModal()" style="border-color: var(--accent-teal); color: var(--accent-teal);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Cohort Report</span></button>
           <button class="btn btn-sm" aria-label="Close usability study modal" onclick="closeUsabilityStudyModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         </div>
       </div>
@@ -2392,9 +2392,9 @@
               </div>
 
               <!-- Live Task Stopwatch -->
-              <div style="background: #080c14; border: 1px solid #1e293b; border-radius: 6px; padding: 10px 14px; text-align: center; margin-top: 8px;">
+              <div style="background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 14px; text-align: center; margin-top: 8px;">
                 <div style="font-size: 10.5px; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.5px;">Task Execution Stopwatch (IEC 62366-1)</div>
-                <div id="study-timer-display" style="font-size: 26px; font-family: var(--font-mono, monospace); font-weight: 800; color: #10b981; margin: 4px 0;">00:00.0</div>
+                <div id="study-timer-display" style="font-size: 26px; font-family: var(--font-mono, monospace); font-weight: 800; color: var(--accent-teal); margin: 4px 0;">00:00.0</div>
                 <div style="display: flex; justify-content: center; gap: 8px;">
                   <button id="btn-timer-start" class="btn btn-sm btn-primary" onclick="startStudyTimer()">▶ Start</button>
                   <button id="btn-timer-pause" class="btn btn-sm" onclick="pauseStudyTimer()">⏸ Pause</button>
@@ -2540,12 +2540,12 @@
   </div>
 
   <!-- Usability Analytics Report Modal -->
-  <div id="modal-usability-report" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
+  <div id="modal-usability-report" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-usability-report-title" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 950px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #10b981;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>IEC 62366-1 Formative Usability Analytics Report</span></span>
-          <span id="rep-session-badge" class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;">SESSION REPORT</span>
+          <span id="modal-usability-report-title" style="font-size: 15px; font-weight: 700; color: var(--accent-teal);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>IEC 62366-1 Formative Usability Analytics Report</span></span>
+          <span id="rep-session-badge" class="version-pill" style="background: rgba(4, 120, 87, 0.14); color: var(--accent-teal); font-weight: 600;">SESSION REPORT</span>
         </div>
         <button class="btn btn-sm" aria-label="Close usability report modal" onclick="document.getElementById('modal-usability-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -2560,12 +2560,12 @@
   </div>
 
   <!-- Surgeon Discovery Guide Modal -->
-  <div id="modal-discovery-guide" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
+  <div id="modal-discovery-guide" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-discovery-guide-title" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 900px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #6366f1;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Milestone M14.5: Surgeon Discovery Interview Protocol</span></span>
-          <span class="version-pill" style="background: rgba(99, 102, 241, 0.15); color: #a5b4fc; font-weight: 600;">IEC 62366-1 FORMATIVE</span>
+          <span id="modal-discovery-guide-title" style="font-size: 15px; font-weight: 700; color: #4338ca;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Milestone M14.5: Surgeon Discovery Interview Protocol</span></span>
+          <span class="version-pill" style="background: rgba(79, 70, 229, 0.12); color: #4338ca; font-weight: 600;">IEC 62366-1 FORMATIVE</span>
         </div>
         <button class="btn btn-sm" aria-label="Close discovery guide modal" onclick="document.getElementById('modal-discovery-guide').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -2582,12 +2582,12 @@
   </div>
 
   <!-- Milestone M15-V / Horizon 3: CT Urography Multi-Reader Consensus & VMTK Benchmark Gate Modal -->
-  <div id="modal-validation-gate" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1075;">
+  <div id="modal-validation-gate" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-validation-gate-title" style="display: none; z-index: 1075;">
     <div class="modal-content" style="width: 1200px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #34d399;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>Milestone M15-V: CTU Multi-Reader & VMTK Centerline Gate</span></span>
-          <span class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #34d399; font-weight: 600;">EVIDENCE BENCHMARK (M15.1)</span>
+          <span id="modal-validation-gate-title" style="font-size: 15px; font-weight: 700; color: var(--accent-teal);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>Milestone M15-V: CTU Multi-Reader & VMTK Centerline Gate</span></span>
+          <span class="version-pill" style="background: rgba(4, 120, 87, 0.14); color: var(--accent-teal); font-weight: 600;">EVIDENCE BENCHMARK (M15.1)</span>
         </div>
         <div style="display: flex; gap: 8px;">
           <button class="btn btn-sm btn-primary" onclick="runValidationBenchmark()" style="background: #10b981; border-color: #059669;">
@@ -2718,18 +2718,18 @@
   </div>
 
   <!-- Interlock U2: Surgical Patient Position & Orientation Gate Modal (IEC 62366-1 / ISO 14971) -->
-  <div id="modal-position-confirm" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1065;">
+  <div id="modal-position-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-position-confirm-title" style="display: none; z-index: 1065;">
     <div class="modal-content" style="width: 640px; max-width: 95vw;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 15px; font-weight: 700; color: #a78bfa;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> <span>Interlock U2: Patient Operative Pose & Alignment Gate</span></span>
-          <span class="version-pill" style="background: rgba(139, 92, 246, 0.2); color: #8b5cf6;">IEC 62366-1 / TASK C2</span>
+          <span id="modal-position-confirm-title" style="font-size: 15px; font-weight: 700; color: #7e22ce;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> <span>Interlock U2: Patient Operative Pose & Alignment Gate</span></span>
+          <span class="version-pill" style="background: rgba(126, 34, 206, 0.12); color: #7e22ce;">IEC 62366-1 / TASK C2</span>
         </div>
         <button class="btn" aria-label="Close operative pose modal" onclick="document.getElementById('modal-position-confirm').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid #8b5cf6; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px;">
-          <div style="font-weight: 700; color: #c4b5fd; font-size: 12px; margin-bottom: 4px;">CRITICAL SPATIAL SAFETY INTERLOCK (ISO 14971 Risk Control U2)</div>
+          <div style="font-weight: 700; color: #7e22ce; font-size: 12px; margin-bottom: 4px;">CRITICAL SPATIAL SAFETY INTERLOCK (ISO 14971 Risk Control U2)</div>
           <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;">
             Prevents coordinate frame inversion and C-arm gantry angle transposition errors (LAO/RAO or Cranial/Caudal swaps). Verifies the rigid SE(3) transformation between the diagnostic CT acquisition frame and the operative table orientation.
           </div>
@@ -2817,12 +2817,12 @@
   </div>
 
   <!-- Milestone M15: Flexible Endoscopic Reachability & Stone Clearance Cockpit Modal -->
-  <div id="modal-endoscopy" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1060;">
+  <div id="modal-endoscopy" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-endoscopy-title" style="display: none; z-index: 1060;">
     <div class="modal-content" style="width: 1100px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span style="font-size: 15px; font-weight: 700; color: #ec4899;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>Flexible Endoscopic Reachability & Stone Clearance (Milestone M15)</span></span>
-          <span class="version-pill" style="background: rgba(236, 72, 153, 0.15); color: #f472b6; font-weight: 600;">ACTIVE PCNL SHEATH</span>
+          <span id="modal-endoscopy-title" style="font-size: 15px; font-weight: 700; color: #be185d;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>Flexible Endoscopic Reachability & Stone Clearance (Milestone M15)</span></span>
+          <span class="version-pill" style="background: rgba(190, 24, 93, 0.12); color: #be185d; font-weight: 600;">ACTIVE PCNL SHEATH</span>
         </div>
         <button class="btn" aria-label="Close endoscopy modal" onclick="document.getElementById('modal-endoscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
@@ -2964,34 +2964,34 @@
 
         <!-- Tab 4: Virtual Nephroscopy Rehearsal -->
         <div id="endo-tab-flythrough" class="endo-tab-content" style="display: none;">
-          <div style="background: #080c14; border: 1px solid #1e293b; border-radius: 6px; padding: 14px; margin-bottom: 12px;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 14px; margin-bottom: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-              <span style="font-size: 12px; font-weight: 700; color: #ec4899;">Endoluminal Flight Path Keyframe Navigation</span>
+              <span style="font-size: 12px; font-weight: 700; color: #be185d;">Endoluminal Flight Path Keyframe Navigation</span>
               <span id="endo-kf-frame-label" style="font-size: 12px; font-family: monospace; color: var(--accent-cyan); font-weight: 700;">Frame 0 / 36</span>
             </div>
             <input type="range" id="endo-kf-slider" min="0" max="36" value="0" style="width: 100%; margin-bottom: 10px;" oninput="onEndoSliderChange(this.value)">
 
             <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px;">
-              <div style="background: #0f172a; padding: 8px; border-radius: 4px; border: 1px solid #1e293b;">
+              <div style="background: var(--bg-surface); padding: 8px; border-radius: 4px; border: 1px solid var(--border-color);">
                 <div style="font-size: 10px; color: var(--text-secondary);">Arc Length</div>
-                <div id="endo-kf-arc" style="font-size: 14px; font-weight: 700; color: #38bdf8;">0.0 mm</div>
+                <div id="endo-kf-arc" style="font-size: 14px; font-weight: 700; color: var(--accent-cyan);">0.0 mm</div>
               </div>
-              <div style="background: #0f172a; padding: 8px; border-radius: 4px; border: 1px solid #1e293b;">
+              <div style="background: var(--bg-surface); padding: 8px; border-radius: 4px; border: 1px solid var(--border-color);">
                 <div style="font-size: 10px; color: var(--text-secondary);">Current Calyx</div>
-                <div id="endo-kf-calyx" style="font-size: 14px; font-weight: 700; color: #10b981;">LP</div>
+                <div id="endo-kf-calyx" style="font-size: 14px; font-weight: 700; color: var(--accent-teal);">LP</div>
               </div>
-              <div style="background: #0f172a; padding: 8px; border-radius: 4px; border: 1px solid #1e293b;">
+              <div style="background: var(--bg-surface); padding: 8px; border-radius: 4px; border: 1px solid var(--border-color);">
                 <div style="font-size: 10px; color: var(--text-secondary);">Active Deflection</div>
-                <div id="endo-kf-deflection" style="font-size: 14px; font-weight: 700; color: #f59e0b;">0.0°</div>
+                <div id="endo-kf-deflection" style="font-size: 14px; font-weight: 700; color: var(--accent-amber);">0.0°</div>
               </div>
-              <div style="background: #0f172a; padding: 8px; border-radius: 4px; border: 1px solid #1e293b;">
+              <div style="background: var(--bg-surface); padding: 8px; border-radius: 4px; border: 1px solid var(--border-color);">
                 <div style="font-size: 10px; color: var(--text-secondary);">Lumen Feret Min</div>
-                <div id="endo-kf-feret" style="font-size: 14px; font-weight: 700; color: #c084fc;">-- mm</div>
+                <div id="endo-kf-feret" style="font-size: 14px; font-weight: 700; color: #7e22ce;">-- mm</div>
               </div>
             </div>
 
             <div style="margin-top: 10px; font-size: 11px; font-family: monospace; color: var(--text-secondary);">
-              Camera LPS: <span id="endo-kf-cam-pos" style="color: #e2e8f0;">[--, --, --]</span> | Forward: <span id="endo-kf-cam-fwd" style="color: #94a3b8;">[--, --, --]</span>
+              Camera LPS: <span id="endo-kf-cam-pos" style="color: var(--text-primary);">[--, --, --]</span> | Forward: <span id="endo-kf-cam-fwd" style="color: var(--text-secondary);">[--, --, --]</span>
             </div>
           </div>
         </div>
