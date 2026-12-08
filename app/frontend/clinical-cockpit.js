@@ -161,10 +161,10 @@
         document.getElementById('modal-override').style.display = 'flex';
       });
       document.getElementById('btn-submit-override').addEventListener('click', submitOverride);
-      document.getElementById('btn-open-comparison-matrix')?.addEventListener('click', openComparisonMatrix);
-      document.getElementById('btn-open-comparison-matrix-sidebar')?.addEventListener('click', openComparisonMatrix);
-      document.getElementById('btn-open-summary-card')?.addEventListener('click', openSummaryCard);
-      document.getElementById('btn-open-summary-card-sidebar')?.addEventListener('click', openSummaryCard);
+      document.getElementById('btn-open-comparison-matrix')?.addEventListener('click', () => (window.openComparisonMatrix ? window.openComparisonMatrix() : openComparisonMatrix()));
+      document.getElementById('btn-open-comparison-matrix-sidebar')?.addEventListener('click', () => (window.openComparisonMatrix ? window.openComparisonMatrix() : openComparisonMatrix()));
+      document.getElementById('btn-open-summary-card')?.addEventListener('click', () => (window.openSummaryCard ? window.openSummaryCard() : openSummaryCard()));
+      document.getElementById('btn-open-summary-card-sidebar')?.addEventListener('click', () => (window.openSummaryCard ? window.openSummaryCard() : openSummaryCard()));
 
       // Layer Toggles
       document.getElementById('layer-kidney').addEventListener('change', (e) => viewer3d.setLayerVisibility('kidney', e.target.checked));
@@ -1081,6 +1081,29 @@
       updateKeyframePreview();
     }
 
+    async function fetchAuthenticatedBlobUrl(url, prevTarget) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (prevTarget && prevTarget._prevBlobUrl) {
+        URL.revokeObjectURL(prevTarget._prevBlobUrl);
+      }
+      const blobUrl = URL.createObjectURL(blob);
+      if (prevTarget) prevTarget._prevBlobUrl = blobUrl;
+      return blobUrl;
+    }
+
+    async function setAuthenticatedMediaSrc(imgEl, url, { onSuccess, onError } = {}) {
+      if (!imgEl) return;
+      try {
+        const blobUrl = await fetchAuthenticatedBlobUrl(url, imgEl);
+        imgEl.src = blobUrl;
+        if (typeof onSuccess === 'function') onSuccess(imgEl, blobUrl);
+      } catch (err) {
+        if (typeof onError === 'function') onError(imgEl, err);
+      }
+    }
+
     function updateKeyframePreview() {
       if (!currentCaseId) return;
       const img = document.getElementById('keyframe-preview-img');
@@ -1104,25 +1127,16 @@
       img.style.display = 'none';
       if (pendingCard) pendingCard.style.display = 'flex';
 
-      fetch(`/api/cases/${currentCaseId}/keyframes/${kfName}?t=${t}`)
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.blob();
-        })
-        .then(blob => {
-          if (img._prevBlobUrl) {
-            URL.revokeObjectURL(img._prevBlobUrl);
-          }
-          const blobUrl = URL.createObjectURL(blob);
-          img._prevBlobUrl = blobUrl;
-          img.src = blobUrl;
+      setAuthenticatedMediaSrc(img, `/api/cases/${currentCaseId}/keyframes/${kfName}?t=${t}`, {
+        onSuccess: () => {
           img.style.display = 'block';
           if (pendingCard) pendingCard.style.display = 'none';
-        })
-        .catch(() => {
+        },
+        onError: () => {
           img.style.display = 'none';
           if (pendingCard) pendingCard.style.display = 'flex';
-        });
+        }
+      });
 
       if (caption) caption.textContent = capText;
 
@@ -1140,13 +1154,22 @@
       const t = Date.now();
       const badge = document.getElementById('lightbox-cand-badge');
       if (badge) badge.textContent = selectedCandidateId ? `TRACT: ${selectedCandidateId}` : 'ACTIVE CANDIDATE';
-      document.getElementById('lightbox-img-axial').src = `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${t}`;
-      document.getElementById('lightbox-img-coronal').src = `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${t}`;
-      document.getElementById('lightbox-img-bullseye').src = `/api/cases/${currentCaseId}/keyframes/bullseye_keyframe.png?t=${t}`;
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-axial'),
+        `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${t}`
+      );
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-coronal'),
+        `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${t}`
+      );
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-bullseye'),
+        `/api/cases/${currentCaseId}/keyframes/bullseye_keyframe.png?t=${t}`
+      );
       document.getElementById('modal-keyframe-lightbox').style.display = 'flex';
     }
 
-    function openPdfModal() {
+    async function openPdfModal() {
       if (!currentCaseId) {
         window.showToast('Please load or plan a case first.', 'warning');
         return;
@@ -1155,10 +1178,17 @@
       const iframe = document.getElementById('pdf-report-iframe');
       const downloadLink = document.getElementById('pdf-direct-download-btn');
       const url = `/api/cases/${currentCaseId}/report?t=${Date.now()}`;
-      iframe.src = url;
-      downloadLink.href = url;
-      downloadLink.setAttribute('download', `AcuCalyx_${currentCaseId}_Preoperative_Report.pdf`);
-      modal.style.display = 'flex';
+      try {
+        const blobUrl = await fetchAuthenticatedBlobUrl(url, iframe);
+        if (iframe) iframe.src = blobUrl;
+        if (downloadLink) {
+          downloadLink.href = blobUrl;
+          downloadLink.setAttribute('download', `AcuCalyx_${currentCaseId}_Preoperative_Report.pdf`);
+        }
+        if (modal) modal.style.display = 'flex';
+      } catch (err) {
+        window.showToast(`Could not load PDF report: ${err.message}`, 'error', 4500);
+      }
     }
 
     async function loadSelectedScenario(scenarioId) {
@@ -1253,24 +1283,34 @@
       const dvFallback = document.getElementById('rehearsal-dv-fallback');
 
       if (beImg) {
-        beImg.src = `/api/cases/${currentCaseId}/drr/${candId}/bullseye?enable_contrast=${contrastChecked}&resolution=256`;
-        beImg.onload = () => {
-          beImg.style.display = 'block';
-          if (beFallback) beFallback.style.background = 'rgba(0,0,0,0.3)';
-        };
-        beImg.onerror = () => {
-          beImg.style.display = 'none';
-        };
+        setAuthenticatedMediaSrc(
+          beImg,
+          `/api/cases/${currentCaseId}/drr/${candId}/bullseye?enable_contrast=${contrastChecked}&resolution=256`,
+          {
+            onSuccess: () => {
+              beImg.style.display = 'block';
+              if (beFallback) beFallback.style.background = 'rgba(0,0,0,0.3)';
+            },
+            onError: () => {
+              beImg.style.display = 'none';
+            }
+          }
+        );
       }
       if (dvImg) {
-        dvImg.src = `/api/cases/${currentCaseId}/drr/${candId}/depth_verification?enable_contrast=${contrastChecked}&resolution=256`;
-        dvImg.onload = () => {
-          dvImg.style.display = 'block';
-          if (dvFallback) dvFallback.style.background = 'rgba(0,0,0,0.3)';
-        };
-        dvImg.onerror = () => {
-          dvImg.style.display = 'none';
-        };
+        setAuthenticatedMediaSrc(
+          dvImg,
+          `/api/cases/${currentCaseId}/drr/${candId}/depth_verification?enable_contrast=${contrastChecked}&resolution=256`,
+          {
+            onSuccess: () => {
+              dvImg.style.display = 'block';
+              if (dvFallback) dvFallback.style.background = 'rgba(0,0,0,0.3)';
+            },
+            onError: () => {
+              dvImg.style.display = 'none';
+            }
+          }
+        );
       }
     }
 
@@ -1398,7 +1438,10 @@
       // 1. Update B-Mode Simulated Ultrasound Image
       const usImg = document.getElementById('rehearsal-us-img');
       if (usImg) {
-        usImg.src = `/api/cases/${currentCaseId}/us/${candId}/simulated-bmode?insertion_depth_mm=${penetrationMm}&probe_id=${probeId}&dynamic_range_db=65.0`;
+        setAuthenticatedMediaSrc(
+          usImg,
+          `/api/cases/${currentCaseId}/us/${candId}/simulated-bmode?insertion_depth_mm=${penetrationMm}&probe_id=${probeId}&dynamic_range_db=65.0`
+        );
       }
 
       // 2. Update Flank Acoustic Window Report
@@ -2096,16 +2139,21 @@
       document.getElementById('card-modality').textContent = currentCaseMeta?.modality || 'NCCT (Preop CT)';
       document.getElementById('card-date').textContent = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
 
-      // 2. Active Candidate
-      const activeCand = currentCandidates.find(c => c.candidate_id === selectedCandidateId) || currentCandidates[0];
-      if (activeCand) {
-        document.getElementById('card-cand-id').textContent = activeCand.candidate_id;
-        document.getElementById('card-rib-badge').textContent = activeCand.access_rib_classification || 'SUBCOSTAL';
-        document.getElementById('card-target-calyx').textContent = activeCand.target_calyx || activeCand.target_calyx_name || '--';
-        document.getElementById('card-depth').textContent = (activeCand.tract_length_mm ? activeCand.tract_length_mm.toFixed(1) : '--') + ' mm';
-        document.getElementById('card-coronal-angle').textContent = (activeCand.puncture_angle_coronal_deg !== undefined ? activeCand.puncture_angle_coronal_deg.toFixed(1) : (activeCand.carm_primary_angle_deg || '--')) + '°';
-        document.getElementById('card-sagittal-angle').textContent = (activeCand.puncture_angle_sagittal_deg !== undefined ? activeCand.puncture_angle_sagittal_deg.toFixed(1) : (activeCand.carm_secondary_angle_deg || '--')) + '°';
-      }
+      // 2. Active Candidate (safe MetricValue?.value + scalar handling, no fabricated defaults)
+      const activeCand = currentCandidates.find(c => c.candidate_id === selectedCandidateId) || currentCandidates[0] || {};
+      const activeCandId = activeCand.candidate_id || selectedCandidateId || null;
+      document.getElementById('card-cand-id').textContent = activeCandId || 'Not computed';
+      document.getElementById('card-rib-badge').textContent = activeCand.rib_relation || activeCand.access_rib_classification || 'Not computed';
+      document.getElementById('card-target-calyx').textContent = activeCand.target_calyx_name || activeCand.target_calyx || 'Not computed';
+
+      const depthVal = activeCand.tract_length_mm?.value ?? (typeof activeCand.tract_length_mm === 'number' ? activeCand.tract_length_mm : null);
+      document.getElementById('card-depth').textContent = typeof depthVal === 'number' ? `${depthVal.toFixed(1)} mm` : 'Not computed';
+
+      const coronalVal = activeCand.puncture_angle_coronal_deg?.value ?? (typeof activeCand.puncture_angle_coronal_deg === 'number' ? activeCand.puncture_angle_coronal_deg : activeCand.carm_primary_angle_deg);
+      document.getElementById('card-coronal-angle').textContent = typeof coronalVal === 'number' ? `${coronalVal.toFixed(1)}°` : 'Not computed';
+
+      const sagittalVal = activeCand.puncture_angle_sagittal_deg?.value ?? (typeof activeCand.puncture_angle_sagittal_deg === 'number' ? activeCand.puncture_angle_sagittal_deg : activeCand.carm_secondary_angle_deg);
+      document.getElementById('card-sagittal-angle').textContent = typeof sagittalVal === 'number' ? `${sagittalVal.toFixed(1)}°` : 'Not computed';
 
       // 3. Section 2 Table: Evaluated Candidate Tracts Comparison
       const tbody = document.getElementById('card-comparison-tbody');
@@ -2119,14 +2167,15 @@
             const tr = document.createElement('tr');
             const isActive = (c.candidate_id === (matrix.active_candidate_id || selectedCandidateId));
             if (isActive) tr.style.background = '#f0fdf4';
+            const tractLen = c.tract_length_mm?.value ?? (typeof c.tract_length_mm === 'number' ? c.tract_length_mm.toFixed(1) : '--');
             tr.innerHTML = `
               <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${escapeHtml(c.candidate_id)} ${isActive ? '⭐' : ''}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.target_calyx_name)}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.tract_length_mm?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.target_calyx_name || c.target_calyx_id || '--')}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(tractLen)} mm</td>
               <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${escapeHtml(c.colon_clearance?.value ?? '--')} mm</td>
               <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${escapeHtml(c.pleural_clearance?.value ?? '--')} mm</td>
               <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${escapeHtml(c.rigid_accessible_stone_percent?.value ?? '--')}%</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${escapeHtml(c.clinical_tradeoff_summary)}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${escapeHtml(c.clinical_tradeoff_summary || '')}</td>
             `;
             tbody.appendChild(tr);
           });
@@ -2135,33 +2184,72 @@
         console.warn('Could not populate summary card matrix table:', err);
       }
 
-      // 4. Section 3: Keyframe CT Previews & Calculus Burden Profile
+      // 4. Section 3: Keyframe CT Previews (authenticated blobs) & Calculus Burden Profile
       const axialImg = document.getElementById('card-axial-img');
       const coronalImg = document.getElementById('card-coronal-img');
       const axialSlice = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.currentSliceIndex : 40;
       const coronalSlice = (typeof mprViewer !== 'undefined' && mprViewer?.maxSlices?.CORONAL) ? Math.floor(mprViewer.maxSlices.CORONAL / 2) : 48;
       const ww = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.windowWidth : 400;
       const wl = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.windowLevel : 40;
-      
+
       const ts = Date.now();
-      axialImg.onerror = () => {
-        axialImg.onerror = null;
-        axialImg.src = `/api/cases/${currentCaseId}/mpr/slice?orientation=AXIAL&slice_index=${axialSlice}&window_width=${ww}&window_level=${wl}`;
-      };
-      coronalImg.onerror = () => {
-        coronalImg.onerror = null;
-        coronalImg.src = `/api/cases/${currentCaseId}/mpr/slice?orientation=CORONAL&slice_index=${coronalSlice}&window_width=${ww}&window_level=${wl}`;
-      };
-      axialImg.src = `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${ts}`;
-      coronalImg.src = `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${ts}`;
+      setAuthenticatedMediaSrc(axialImg, `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${ts}`, {
+        onError: () => {
+          setAuthenticatedMediaSrc(
+            axialImg,
+            `/api/cases/${currentCaseId}/mpr/slice?orientation=AXIAL&slice_index=${axialSlice}&window_width=${ww}&window_level=${wl}`
+          );
+        }
+      });
+      setAuthenticatedMediaSrc(coronalImg, `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${ts}`, {
+        onError: () => {
+          setAuthenticatedMediaSrc(
+            coronalImg,
+            `/api/cases/${currentCaseId}/mpr/slice?orientation=CORONAL&slice_index=${coronalSlice}&window_width=${ww}&window_level=${wl}`
+          );
+        }
+      });
 
-      document.getElementById('card-stone-volume').textContent = document.getElementById('info-stone-vol')?.textContent || '-- mm³';
-      document.getElementById('card-stone-feret').textContent = document.getElementById('info-stone-feret')?.textContent || '-- mm';
-      document.getElementById('card-stone-hu').textContent = document.getElementById('info-stone-hu')?.textContent || '-- HU';
-      document.getElementById('card-guys-grade').textContent = document.getElementById('info-guys-grade')?.textContent || '--';
+      const domVol = document.getElementById('info-stone-vol')?.textContent;
+      const domFeret = document.getElementById('info-stone-feret')?.textContent;
+      const domHu = document.getElementById('info-stone-hu')?.textContent;
+      const domGrade = document.getElementById('info-guys-grade')?.textContent;
 
-      document.getElementById('card-carm-be').textContent = document.getElementById('vp-be-angles')?.textContent || '--';
-      document.getElementById('card-carm-dv').textContent = document.getElementById('vp-dv-angles')?.textContent || '--';
+      document.getElementById('card-stone-volume').textContent = (domVol && domVol !== '-- mm³') ? domVol : 'Not computed';
+      document.getElementById('card-stone-feret').textContent = (domFeret && domFeret !== '-- mm') ? domFeret : 'Not computed';
+      document.getElementById('card-stone-hu').textContent = (domHu && domHu !== '-- HU') ? domHu : 'Not computed';
+      document.getElementById('card-guys-grade').textContent = (domGrade && domGrade !== '--') ? domGrade : 'Not computed';
+
+      const domBe = document.getElementById('vp-be-angles')?.textContent;
+      const domDv = document.getElementById('vp-dv-angles')?.textContent;
+      document.getElementById('card-carm-be').textContent = (domBe && domBe !== '--') ? domBe : 'Not computed';
+      document.getElementById('card-carm-dv').textContent = (domDv && domDv !== '--') ? domDv : 'Not computed';
+
+      fetch(`/api/cases/${currentCaseId}/nephrolithometry`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(neph => {
+          if (neph?.guys_stone_score?.grade) {
+            document.getElementById('card-guys-grade').textContent = `GRADE ${neph.guys_stone_score.grade}`;
+          }
+        })
+        .catch(() => {});
+
+      if (activeCandId) {
+        fetch(`/api/cases/${currentCaseId}/fluoroscopy/${encodeURIComponent(activeCandId)}`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(fluoro => {
+            const views = fluoro?.views;
+            if (!views) return;
+            if (views.BULLS_EYE) {
+              const axis = (views.BULLS_EYE.optical_axis_unit || []).map(v => Number(v).toFixed(2)).join(', ');
+              document.getElementById('card-carm-be').textContent = `Align ${Number(views.BULLS_EYE.alignment_angle_deg).toFixed(1)}° | Axis [${axis}]`;
+            }
+            if (views.PROGRESSION) {
+              document.getElementById('card-carm-dv').textContent = `2D Len ${Number(views.PROGRESSION.projected_needle_length_2d_mm).toFixed(1)} mm (90° Ortho)`;
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     function printSummaryCard() {
