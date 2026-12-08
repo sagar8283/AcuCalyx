@@ -14,10 +14,24 @@ export class CaseDetailView {
     this.container = document.getElementById('view-case-detail');
     this.currentCaseId = null;
     this.lastProvenance = null;
+    this._caseUpdateListenerBound = false;
   }
 
   async mount(params = {}) {
     if (!this.container) return;
+    if (!this._caseUpdateListenerBound) {
+      this._caseUpdateListenerBound = true;
+      window.addEventListener('acucalyx:case-updated', (evt) => {
+        const updatedId = evt?.detail?.caseId;
+        if (
+          this.container.classList.contains('active')
+          && this.currentCaseId
+          && (!updatedId || updatedId === this.currentCaseId)
+        ) {
+          this.mount({ caseId: this.currentCaseId });
+        }
+      });
+    }
     const caseId = params?.caseId || caseService.currentCaseId;
     if (!caseId) {
       this.renderEmpty();
@@ -123,8 +137,9 @@ export class CaseDetailView {
     const stateLabel = meta.is_stale ? 'STALE PLAN' : (meta.state || 'UPLOADED');
     const stateClass = meta.is_stale ? 'state-stale' : `state-${(meta.state || 'uploaded').toLowerCase()}`;
 
-    const u1Verified = Boolean(meta.laterality_confirmation?.is_verified || (meta.clinical_notice && !meta.clinical_notice.toLowerCase().includes('laterality verification required') && ['PLAN_GENERATED', 'CLINICIAN_REVIEW', 'FINALIZED'].includes(meta.state)));
+    const u1Verified = Boolean(meta.laterality_confirmation?.is_verified);
     const u2Confirmed = Boolean(meta.surgical_position_confirmation?.is_confirmed);
+    const qualityPassed = quality ? Boolean(quality.passed ?? quality.is_acceptable) : false;
 
     const totalStoneVolMm3 = stones.reduce((acc, s) => acc + (Number(s.volume_mm3) || 0), 0);
     const maxFeretMm = stones.reduce((max, s) => Math.max(max, Number(s.max_feret_diameter_mm) || 0), 0);
@@ -261,8 +276,8 @@ export class CaseDetailView {
           <div class="section-container" style="margin-bottom: 0;">
             <div class="section-header" style="margin-bottom: 10px;">
               <div class="section-title">DICOM Quality Gate Summary</div>
-              <span class="state-badge ${quality?.is_acceptable ? 'state-ready' : (quality ? 'state-rejected' : 'state-uploaded')}">
-                ${quality ? (quality.is_acceptable ? 'PASS' : 'HOLD') : 'NOT RUN'}
+              <span class="state-badge ${qualityPassed ? 'state-ready' : (quality ? 'state-rejected' : 'state-uploaded')}">
+                ${quality ? (qualityPassed ? 'PASS' : 'HOLD') : 'NOT RUN'}
               </span>
             </div>
             ${this.renderQualityHtml(quality)}
@@ -319,15 +334,23 @@ export class CaseDetailView {
       return `<p style="font-size: 12px; color: var(--text-secondary);">Quality report not generated yet. Run preoperative planning to evaluate slice spacing, thickness, and gantry tilt.</p>`;
     }
     const warnings = Array.isArray(quality.warnings) ? quality.warnings : [];
-    const errors = Array.isArray(quality.critical_errors) ? quality.critical_errors : [];
+    const errors = Array.isArray(quality.critical_errors)
+      ? quality.critical_errors
+      : (Array.isArray(quality.rejection_reasons) ? quality.rejection_reasons : []);
+    const sliceThickness = quality.slice_thickness_mm ?? quality.mean_slice_thickness_mm;
+    const sliceSpacing = quality.slice_spacing_mm ?? quality.mean_inter_slice_spacing_mm;
+    const pixelSpacing = Array.isArray(quality.pixel_spacing_mm) && quality.pixel_spacing_mm.length >= 2
+      ? `${Number(quality.pixel_spacing_mm[0]).toFixed(2)} × ${Number(quality.pixel_spacing_mm[1]).toFixed(2)} mm`
+      : null;
+
     return `
       <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 12px;">
-        <div>Slices: <strong>${escapeHtml(String(quality.slice_count ?? '--'))}</strong></div>
-        <div>Helical CT: <strong>${quality.is_helical ? 'Yes' : 'No'}</strong></div>
-        <div>Slice Thickness: <strong>${typeof quality.mean_slice_thickness_mm === 'number' ? quality.mean_slice_thickness_mm.toFixed(2) : '--'} mm</strong></div>
-        <div>Inter-Slice Spacing: <strong>${typeof quality.mean_inter_slice_spacing_mm === 'number' ? quality.mean_inter_slice_spacing_mm.toFixed(2) : '--'} mm</strong></div>
-        <div>Gantry Tilt: <strong>${typeof quality.gantry_tilt_degrees === 'number' ? quality.gantry_tilt_degrees.toFixed(1) : '--'}°</strong></div>
-        <div>Spacing StdDev: <strong>${typeof quality.slice_spacing_std_mm === 'number' ? quality.slice_spacing_std_mm.toFixed(3) : '--'} mm</strong></div>
+        <div>Quality Tier: <strong>${escapeHtml(String(quality.overall_quality_tier || (quality.is_helical ? 'HELICAL' : 'EVALUATED')))}</strong></div>
+        <div>${quality.slice_count != null ? 'Slices:' : 'Resolution Score:'} <strong>${quality.slice_count != null ? escapeHtml(String(quality.slice_count)) : (typeof quality.resolution_score === 'number' ? quality.resolution_score.toFixed(2) : '--')}</strong></div>
+        <div>Slice Thickness: <strong>${typeof sliceThickness === 'number' ? sliceThickness.toFixed(2) : '--'} mm</strong></div>
+        <div>Inter-Slice Spacing: <strong>${typeof sliceSpacing === 'number' ? sliceSpacing.toFixed(2) : '--'} mm</strong></div>
+        ${pixelSpacing ? `<div>Pixel Spacing: <strong>${escapeHtml(pixelSpacing)}</strong></div>` : `<div>Gantry Tilt: <strong>${typeof quality.gantry_tilt_degrees === 'number' ? quality.gantry_tilt_degrees.toFixed(1) : '--'}°</strong></div>`}
+        ${quality.geometry_score != null ? `<div>Geometry Score: <strong>${Number(quality.geometry_score).toFixed(2)}</strong></div>` : `<div>Spacing StdDev: <strong>${typeof quality.slice_spacing_std_mm === 'number' ? quality.slice_spacing_std_mm.toFixed(3) : '--'} mm</strong></div>`}
       </div>
       ${warnings.length ? `<div class="case-alert-note warn">${warnings.map(w => escapeHtml(w)).join('<br>')}</div>` : ''}
       ${errors.length ? `<div class="case-alert-note err">${errors.map(e => escapeHtml(e)).join('<br>')}</div>` : ''}
@@ -390,23 +413,52 @@ export class CaseDetailView {
     if (!prov) {
       return `<p style="font-size: 12px; color: var(--text-secondary);">Provenance manifest is generated once preoperative planning runs.</p>`;
     }
+    const generatedAt = prov.analysis_timestamp || prov.acquisition_timestamp || prov.timestamp_utc || prov.created_at;
+    const provHash = prov.provenance_hash_sha256 || prov.output_plan_sha256 || prov.plan_sha256 || 'N/A';
     return `
       <div class="provenance-kv-list">
         <div><span>Software Version:</span> <code>${escapeHtml(prov.software_version || 'AcuCalyx')}</code></div>
-        <div><span>Generated At:</span> <code>${escapeHtml(this.formatTimestamp(prov.timestamp_utc || prov.created_at))}</code></div>
+        <div><span>Analysis Timestamp:</span> <code>${escapeHtml(this.formatTimestamp(generatedAt))}</code></div>
+        ${prov.study_instance_uid ? `<div><span>Study UID:</span> <code class="sha-code">${escapeHtml(prov.study_instance_uid)}</code></div>` : ''}
+        ${prov.series_instance_uid ? `<div><span>Series UID:</span> <code class="sha-code">${escapeHtml(prov.series_instance_uid)}</code></div>` : ''}
+        ${prov.patient_position_tag ? `<div><span>Patient Position Tag:</span> <code>${escapeHtml(prov.patient_position_tag)}</code></div>` : ''}
         <div><span>Input Data SHA-256:</span> <code class="sha-code">${escapeHtml(prov.input_data_sha256 || 'N/A')}</code></div>
         <div><span>Config SHA-256:</span> <code class="sha-code">${escapeHtml(prov.configuration_sha256 || 'N/A')}</code></div>
-        <div><span>Output Plan SHA-256:</span> <code class="sha-code">${escapeHtml(prov.output_plan_sha256 || prov.plan_sha256 || 'N/A')}</code></div>
+        <div><span>Provenance / Plan SHA-256:</span> <code class="sha-code">${escapeHtml(provHash)}</code></div>
       </div>
     `;
   }
 
-  resolveAuditEvents(meta, auditData, provenance) {
-    if (Array.isArray(auditData?.events) && auditData.events.length > 0) {
-      return auditData.events;
+  _formatAuditEvent(ev) {
+    if (!ev || typeof ev !== 'object') {
+      return { event: 'EVENT', timestamp: '', detail: '' };
     }
-    if (Array.isArray(auditData) && auditData.length > 0) {
-      return auditData;
+    const action = ev.event || ev.action || 'EVENT';
+    const ts = ev.timestamp || ev.created_at || '';
+    const parts = [];
+    if (ev.user) parts.push(`By: ${ev.user}`);
+    if (ev.detail) parts.push(String(ev.detail));
+    if (ev.details && typeof ev.details === 'object') {
+      const summaryPairs = Object.entries(ev.details)
+        .filter(([, v]) => v !== null && v !== undefined && v !== '')
+        .slice(0, 4)
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : (typeof v === 'object' ? JSON.stringify(v) : v)}`);
+      if (summaryPairs.length) parts.push(summaryPairs.join(' · '));
+    }
+    if (ev.entry_hash) parts.push(`Hash: ${String(ev.entry_hash).slice(0, 12)}…`);
+    return {
+      event: action,
+      timestamp: ts,
+      detail: parts.join(' | ') || ev.actor || ''
+    };
+  }
+
+  resolveAuditEvents(meta, auditData, provenance) {
+    const rawList = Array.isArray(auditData?.events)
+      ? auditData.events
+      : (Array.isArray(auditData) ? auditData : []);
+    if (rawList.length > 0) {
+      return rawList.map((ev) => this._formatAuditEvent(ev));
     }
 
     const derived = [];
@@ -431,11 +483,12 @@ export class CaseDetailView {
         detail: `Pose: ${meta.surgical_position_confirmation.operative_position || 'PRONE_STANDARD'}`
       });
     }
-    if (provenance?.timestamp_utc) {
+    const provTs = provenance?.analysis_timestamp || provenance?.timestamp_utc;
+    if (provTs) {
       derived.push({
         event: 'PLAN_PROVENANCE_SEALED',
-        timestamp: provenance.timestamp_utc,
-        detail: `SHA-256 ${(provenance.input_data_sha256 || '').slice(0, 12)}...`
+        timestamp: provTs,
+        detail: `SHA-256 ${(provenance.provenance_hash_sha256 || provenance.input_data_sha256 || '').slice(0, 12)}...`
       });
     }
     if (meta.updated_at && meta.updated_at !== meta.created_at) {
@@ -522,6 +575,14 @@ export class CaseDetailView {
       if (btn) btn.disabled = true;
       try {
         await caseService.deleteCase(caseId);
+        if (window.__acucalyxApp?.topbar) {
+          await window.__acucalyxApp.topbar.populateCaseList();
+        }
+        const remainingSelect = document.getElementById('case-select');
+        if (!remainingSelect || !remainingSelect.value) {
+          caseService.clearSelection();
+          window.__acucalyxApp?.sidebar?.clearActiveCase();
+        }
         showToast(`Case ${caseId} deleted.`, 'success');
         window.portalNavigateTo('cases');
       } catch (err) {

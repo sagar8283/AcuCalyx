@@ -1531,18 +1531,41 @@
 
     // Interlock U1: Pre-Puncture Laterality Verification
     function openLateralityModal() {
-      if (!currentCaseId) {
+      const activeId = currentCaseId || window.currentCaseId;
+      if (!activeId) {
         window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
-      document.getElementById('lat-case-id-display').innerText = currentCaseId;
-      const targetSide = document.getElementById('target-side-label').innerText.includes('RIGHT') ? 'RIGHT' : 'LEFT';
-      document.getElementById('lat-ct-side-display').innerText = `${targetSide} KIDNEY`;
-      document.getElementById('modal-laterality').style.display = 'flex';
+      currentCaseId = activeId;
+      if (!currentCaseMeta && window.currentCaseMeta) {
+        currentCaseMeta = window.currentCaseMeta;
+      }
+      const idEl = document.getElementById('lat-case-id-display');
+      if (idEl) idEl.innerText = activeId;
+
+      const labelText = document.getElementById('target-side-label')?.innerText || '';
+      const metaSide = (currentCaseMeta?.target_side || '').toUpperCase();
+      const targetSide = metaSide === 'RIGHT' || labelText.includes('RIGHT') ? 'RIGHT' : 'LEFT';
+
+      const sideDisplayEl = document.getElementById('lat-ct-side-display');
+      if (sideDisplayEl) sideDisplayEl.innerText = `${targetSide} KIDNEY`;
+      const badgeEl = document.getElementById('lat-ct-badge');
+      if (badgeEl) badgeEl.innerText = targetSide;
+
+      const radio = document.querySelector(`input[name="lat-target-side"][value="${targetSide}"]`);
+      if (radio) radio.checked = true;
+
+      if (typeof window.openModal === 'function') {
+        window.openModal('modal-laterality');
+      } else {
+        document.getElementById('modal-laterality').style.display = 'flex';
+      }
     }
 
     async function submitLateralityConfirmation() {
-      if (!currentCaseId) return;
+      const activeId = currentCaseId || window.currentCaseId;
+      if (!activeId) return;
+      currentCaseId = activeId;
       const isTwoStep = document.getElementById('check-twostep-confirm').checked;
       if (!isTwoStep) {
         window.showToast('Interlock U1 Violation: Explicit Two-Step confirmation signature required.', 'error', 4500);
@@ -1550,7 +1573,9 @@
       }
 
       const selectedSide = document.querySelector('input[name="lat-target-side"]:checked').value;
-      const ctSide = document.getElementById('target-side-label').innerText.includes('RIGHT') ? 'RIGHT' : 'LEFT';
+      const metaSide = (currentCaseMeta?.target_side || '').toUpperCase();
+      const labelText = document.getElementById('target-side-label')?.innerText || '';
+      const ctSide = metaSide === 'RIGHT' || labelText.includes('RIGHT') ? 'RIGHT' : 'LEFT';
       const landmarks = {
         spleen_left_quadrant: document.getElementById('check-landmark-spleen').checked,
         liver_right_quadrant: document.getElementById('check-landmark-liver').checked,
@@ -1558,7 +1583,7 @@
       };
 
       try {
-        const res = await fetch(`/api/usability/cases/${currentCaseId}/laterality-confirm`, {
+        const res = await fetch(`/api/usability/cases/${activeId}/laterality-confirm`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1579,19 +1604,36 @@
         currentVerifiedLaterality = (data.confirmed_side || selectedSide).toLowerCase();
         if (currentCaseMeta) {
           currentCaseMeta.target_side = currentVerifiedLaterality;
+          currentCaseMeta.laterality_confirmation = {
+            ...(currentCaseMeta.laterality_confirmation || {}),
+            is_verified: true,
+            confirmed_side: currentVerifiedLaterality
+          };
         }
-        document.getElementById('target-side-label').textContent = `${currentVerifiedLaterality.toUpperCase()} KIDNEY (U1 VERIFIED)`;
-        document.getElementById('modal-laterality').style.display = 'none';
+        if (window.currentCaseMeta) {
+          window.currentCaseMeta.target_side = currentVerifiedLaterality;
+          window.currentCaseMeta.laterality_confirmation = currentCaseMeta?.laterality_confirmation || {
+            is_verified: true,
+            confirmed_side: currentVerifiedLaterality
+          };
+        }
+        const targetLabel = document.getElementById('target-side-label');
+        if (targetLabel) targetLabel.textContent = `${currentVerifiedLaterality.toUpperCase()} KIDNEY (U1 VERIFIED)`;
+        if (typeof window.closeModal === 'function') {
+          window.closeModal('modal-laterality');
+        } else {
+          document.getElementById('modal-laterality').style.display = 'none';
+        }
         if (typeof window.showToast === 'function') {
           window.showToast(`Interlock U1 Passed: Laterality verified for ${data.confirmed_side} KIDNEY.`, 'success', 3500);
         }
-        // Auto-transition to Interlock U2 Operative Pose Gate if not yet confirmed
-        if (!currentCaseMeta?.surgical_position_confirmation?.is_confirmed) {
-          const posModal = document.getElementById('modal-position-confirm');
-          if (posModal) {
-            posModal.style.display = 'flex';
-            if (typeof loadPositionConfirmationData === 'function') loadPositionConfirmationData();
-          }
+        window.dispatchEvent(new CustomEvent('acucalyx:case-updated', {
+          detail: { caseId: activeId, type: 'laterality' }
+        }));
+        // Auto-transition to Interlock U2 Operative Pose Gate only when inside cockpit and U2 not yet confirmed
+        const cockpitActive = document.getElementById('view-cockpit')?.classList.contains('active');
+        if (cockpitActive && !currentCaseMeta?.surgical_position_confirmation?.is_confirmed) {
+          openPositionConfirmModal();
         }
       } catch (err) {
         window.showToast('Laterality check network error: ' + err.message, 'error', 4500);
@@ -1602,20 +1644,31 @@
     // Interlock U2: Surgical Patient Position & Orientation Gate
     // =========================================================================
     function openPositionConfirmModal() {
-      if (!currentCaseId) {
+      const activeId = currentCaseId || window.currentCaseId;
+      if (!activeId) {
         window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
-      document.getElementById('pos-case-id-display').innerText = currentCaseId;
+      currentCaseId = activeId;
+      if (!currentCaseMeta && window.currentCaseMeta) {
+        currentCaseMeta = window.currentCaseMeta;
+      }
+      const posCaseEl = document.getElementById('pos-case-id-display');
+      if (posCaseEl) posCaseEl.innerText = activeId;
       const ctTag = (currentCaseMeta && currentCaseMeta.patient_position_tag) ? currentCaseMeta.patient_position_tag : 'HFS (Head First Supine)';
-      document.getElementById('pos-ct-tag-display').innerText = ctTag;
+      const posTagEl = document.getElementById('pos-ct-tag-display');
+      if (posTagEl) posTagEl.innerText = ctTag;
 
       const confirmedPose = currentCaseMeta?.surgical_position_confirmation?.operative_position || 'PRONE_STANDARD';
       const rad = document.querySelector(`input[name="surgical-pose-opt"][value="${confirmedPose}"]`);
       if (rad) rad.checked = true;
       updatePoseTransformPreview(confirmedPose);
 
-      document.getElementById('modal-position-confirm').style.display = 'flex';
+      if (typeof window.openModal === 'function') {
+        window.openModal('modal-position-confirm');
+      } else {
+        document.getElementById('modal-position-confirm').style.display = 'flex';
+      }
     }
 
     function updatePoseTransformPreview(pose) {
@@ -1673,8 +1726,15 @@
           poseEl.style.color = 'var(--accent-teal)';
         }
 
-        document.getElementById('modal-position-confirm').style.display = 'none';
+        if (typeof window.closeModal === 'function') {
+          window.closeModal('modal-position-confirm');
+        } else {
+          document.getElementById('modal-position-confirm').style.display = 'none';
+        }
         window.showToast(`Interlock U2 Passed: Position verified as ${selectedPose}`, 'success');
+        window.dispatchEvent(new CustomEvent('acucalyx:case-updated', {
+          detail: { caseId: currentCaseId, type: 'position' }
+        }));
       } catch (err) {
         window.showToast('Position verification network error: ' + err.message, 'error', 4500);
       }
@@ -3035,6 +3095,8 @@
     window.openKeyframeLightbox = openKeyframeLightbox;
     window.openPdfModal = openPdfModal;
     window.switchRehearsalTab = switchRehearsalTab;
+    window.openLateralityModal = openLateralityModal;
+    window.openPositionConfirmModal = openPositionConfirmModal;
     window.submitPositionConfirmation = submitPositionConfirmation;
     window.switchEndoTab = switchEndoTab;
     window.loadEndoscopyData = loadEndoscopyData;

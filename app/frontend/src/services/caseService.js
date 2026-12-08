@@ -29,6 +29,10 @@ class CaseService {
     this.notify('case_cleared', null);
   }
 
+  clearSelection() {
+    this.resetSession();
+  }
+
   subscribe(callback) {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
@@ -114,6 +118,10 @@ class CaseService {
 
   async updateCase(caseId, payload) {
     const res = await api.patch(`/api/cases/${encodeURIComponent(caseId)}`, payload);
+    if (this.currentCaseId === caseId) {
+      this.currentMeta = res;
+      if (typeof window !== 'undefined') window.currentCaseMeta = res;
+    }
     this.notify('case_updated', res);
     return res;
   }
@@ -121,7 +129,7 @@ class CaseService {
   async deleteCase(caseId) {
     const res = await api.delete(`/api/cases/${encodeURIComponent(caseId)}`);
     if (this.currentCaseId === caseId) {
-      this.resetSession();
+      this.clearSelection();
     } else {
       this.notify('case_deleted', { case_id: caseId });
     }

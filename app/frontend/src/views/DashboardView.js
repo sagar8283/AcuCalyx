@@ -151,9 +151,8 @@ export class DashboardView {
     const staleCases = cases.filter(c => Boolean(c.is_stale));
     const pendingInterlockCases = cases.filter((c) => {
       if (c.is_demo) return false;
-      const notice = (c.clinical_notice || '').toLowerCase();
-      const missingU1 = c.laterality_confirmation ? !c.laterality_confirmation.is_verified : (c.state === 'UPLOADED' || notice.includes('laterality verification required'));
-      const missingU2 = c.surgical_position_confirmation ? !c.surgical_position_confirmation.is_confirmed : ['UPLOADED', 'READY', 'ANATOMY_REVIEW'].includes(c.state);
+      const missingU1 = !c.laterality_confirmation?.is_verified;
+      const missingU2 = !c.surgical_position_confirmation?.is_confirmed;
       return missingU1 || missingU2;
     });
 
