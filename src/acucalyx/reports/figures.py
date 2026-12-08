@@ -108,17 +108,30 @@ def create_clearance_summary_bar_drawing(
         d.add(String(30, 40, "No adjacent anatomical hazards identified.", fontSize=7, fontName='Helvetica-Oblique', fillColor=colors.HexColor('#64748B')))
         return d
 
-    y_pos = height - 32.0
+    n_hazards = len(hazards)
+    step_y = min(18.0, (height - 34.0) / max(1, n_hazards))
+    if step_y < 12.0:
+        step_y = 12.0
+        eff_height = 34.0 + n_hazards * step_y
+        d = Drawing(width, eff_height)
+        d.add(Rect(0, 0, width, eff_height, fillColor=colors.HexColor('#F8FAFC'), strokeColor=colors.HexColor('#CBD5E1'), strokeWidth=0.5))
+        d.add(String(14, eff_height - 14, f"Hazard Clearances for Candidate {trajectory.candidate_id}", fontSize=8, fontName='Helvetica-Bold', fillColor=colors.HexColor('#1E293B')))
+        y_pos = eff_height - 32.0
+    else:
+        y_pos = height - 32.0
+
+    bar_h = max(6.0, min(10.0, step_y - 4.0))
+    label_font_size = 6.5 if step_y < 15.0 else 7.0
     bar_x_start = 120.0
     max_bar_w = 320.0
     max_clearance = 40.0
 
-    for h in hazards[:3]:
+    for h in hazards:
         # Organ label
-        d.add(String(14, y_pos + 2, h.hazard_name.upper()[:15], fontSize=7, fontName='Helvetica-Bold', fillColor=colors.HexColor('#334155')))
+        d.add(String(14, y_pos + 1, h.hazard_name.upper()[:20], fontSize=label_font_size, fontName='Helvetica-Bold', fillColor=colors.HexColor('#334155')))
 
         # Background track
-        d.add(Rect(bar_x_start, y_pos, max_bar_w, 10, fillColor=colors.HexColor('#E2E8F0'), strokeColor=None))
+        d.add(Rect(bar_x_start, y_pos, max_bar_w, bar_h, fillColor=colors.HexColor('#E2E8F0'), strokeColor=None))
 
         # Effective clearance bar
         eff = max(0.0, h.effective_clearance_mm)
@@ -126,10 +139,10 @@ def create_clearance_summary_bar_drawing(
         bar_color = colors.HexColor('#10B981') if eff > 10.0 else (colors.HexColor('#F59E0B') if eff > 0.0 else colors.HexColor('#EF4444'))
 
         if bar_w > 0:
-            d.add(Rect(bar_x_start, y_pos, bar_w, 10, fillColor=bar_color, strokeColor=None))
+            d.add(Rect(bar_x_start, y_pos, bar_w, bar_h, fillColor=bar_color, strokeColor=None))
 
         # Text label
-        d.add(String(bar_x_start + max_bar_w + 10, y_pos + 2, f"{eff:.1f} mm", fontSize=7, fontName='Helvetica-Bold', fillColor=colors.HexColor('#0F172A')))
-        y_pos -= 18.0
+        d.add(String(bar_x_start + max_bar_w + 10, y_pos + 1, f"{eff:.1f} mm", fontSize=label_font_size, fontName='Helvetica-Bold', fillColor=colors.HexColor('#0F172A')))
+        y_pos -= step_y
 
     return d
