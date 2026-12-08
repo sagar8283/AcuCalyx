@@ -91,6 +91,10 @@
     let currentVerifiedLaterality = null;
 
     function applyAppTheme(theme) {
+      if (typeof window.__acucalyxModularStartup !== 'undefined' && typeof window.applyAppTheme === 'function' && window.applyAppTheme !== applyAppTheme) {
+        window.applyAppTheme(theme);
+        return;
+      }
       document.documentElement.setAttribute('data-theme', theme);
       const sel = document.getElementById('theme-select');
       if (sel && sel.value !== theme) sel.value = theme;
@@ -99,13 +103,17 @@
         window.viewer3d.setTheme(theme);
       }
     }
-    window.applyAppTheme = applyAppTheme;
+    if (typeof window.applyAppTheme !== 'function') {
+      window.applyAppTheme = applyAppTheme;
+    }
 
     document.addEventListener('DOMContentLoaded', async () => {
-      // 0. Initialize Theme
+      // 0. Initialize Theme if ES module hasn't already initialized it
       let savedTheme = 'hybrid';
       try { savedTheme = localStorage.getItem('acucalyx_theme') || 'hybrid'; } catch(e) {}
-      applyAppTheme(savedTheme);
+      if (!document.documentElement.getAttribute('data-theme')) {
+        applyAppTheme(savedTheme);
+      }
 
       // 1. Initialize Viewers safely with race condition protection (Bug 0.1)
       function initCockpitViewports() {
@@ -290,14 +298,16 @@
 
       window.__cockpitWorkflowAttached = true;
 
-      // Load initial cases only when an authenticated session is present
-      try {
-        const authRaw = localStorage.getItem('acucalyx_doctor_auth');
-        const parsed = authRaw ? JSON.parse(authRaw) : null;
-        if (parsed?.token && parsed.token !== 'DEMO_DEFAULT_TOKEN') {
-          await loadCasesList();
-        }
-      } catch (_) {}
+      // Load initial cases only as legacy fallback when src/main.js did not bootstrap
+      if (!window.__acucalyxModularStartup) {
+        try {
+          const authRaw = localStorage.getItem('acucalyx_doctor_auth');
+          const parsed = authRaw ? JSON.parse(authRaw) : null;
+          if (parsed?.token && parsed.token !== 'DEMO_DEFAULT_TOKEN') {
+            await loadCasesList();
+          }
+        } catch (_) {}
+      }
     });
 
     async function loadCasesList() {
@@ -1912,7 +1922,8 @@
         return;
       }
       try {
-        const res = await fetch(`/api/usability/cases/${currentCaseId}/verbal-card?carm_model=philips_zenition_70`);
+        const preferredCarm = encodeURIComponent(window.__acucalyxPreferences?.defaultCarm || 'philips_zenition_70');
+        const res = await fetch(`/api/usability/cases/${currentCaseId}/verbal-card?carm_model=${preferredCarm}`);
         if (!res.ok) {
           window.showToast('Could not generate verbal communication card.', 'error', 4000);
           return;

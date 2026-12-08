@@ -25,6 +25,7 @@ export class PatientDirectoryView {
     if (!this.container) return;
     try {
       this.cachedCases = await caseService.listCases();
+      window.__acucalyxApp?.sidebar?.updatePatientCount(this.cachedCases.length);
       this.filterAndRender();
     } catch (err) {
       console.warn('Patient directory fetch error:', err);

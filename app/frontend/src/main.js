@@ -5,6 +5,8 @@
 
 import { authService } from './services/auth.js';
 import { caseService } from './services/caseService.js';
+import { learningService } from './services/learningService.js';
+import { installAuthenticatedFetchInterceptor, registerGlobalBridges } from './utils/network.js';
 import { Sidebar } from './components/Sidebar.js';
 import { Topbar } from './components/Topbar.js';
 import { Modal } from './components/Modals/Modal.js';
@@ -29,6 +31,8 @@ import { SettingsView } from './views/SettingsView.js';
 import { Router } from './router/Router.js';
 import { AcuCalyxViewer3D } from './viewport/Viewer3D.js';
 import { AcuCalyxMPRViewer } from './viewport/MPRViewer.js';
+
+installAuthenticatedFetchInterceptor();
 
 class AcuCalyxApplication {
   constructor() {
@@ -73,8 +77,16 @@ class AcuCalyxApplication {
     };
     this.views = views;
 
-    // 4. Initialize Router
+    // 4. Initialize Router & Unified Global Bridges (consolidating legacy globals)
     this.router = new Router(views, this.topbar);
+    registerGlobalBridges({
+      authService,
+      learningService,
+      router: this.router,
+      showToast,
+      openModal: (id) => Modal.open(id),
+      closeModal: (id) => Modal.close(id)
+    });
 
     // 5. Initialize 3D WebGL and 2D MPR Viewports if container exists
     const threeContainer = document.getElementById('three-container');

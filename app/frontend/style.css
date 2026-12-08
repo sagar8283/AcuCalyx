@@ -3377,3 +3377,69 @@ body[data-active-route="login"] .cds-disclaimer-banner {
 .team-card-self {
   border-color: var(--accent-cyan);
 }
+
+.dashboard-alerts-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.dashboard-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.dashboard-alert-item.alert-stale {
+  border-left: 4px solid var(--accent-red);
+  background: rgba(185, 28, 28, 0.08);
+  color: var(--text-primary);
+}
+
+.dashboard-alert-item.alert-interlock {
+  border-left: 4px solid var(--accent-amber);
+  background: rgba(180, 83, 9, 0.08);
+  color: var(--text-primary);
+}
+
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--border-accent);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone.dragover {
+  border-color: var(--accent-cyan);
+  background: var(--bg-surface-elevated);
+}
+
+.toggle-pill-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-elevated);
+  cursor: pointer;
+}

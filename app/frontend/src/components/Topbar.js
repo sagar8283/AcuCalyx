@@ -183,6 +183,7 @@ export class Topbar {
 
     try {
       const cases = await caseService.listCases();
+      window.__acucalyxApp?.sidebar?.updatePatientCount(cases.length);
       sel.innerHTML = '';
 
       if (cases.length === 0) {

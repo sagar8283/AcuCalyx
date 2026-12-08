@@ -469,11 +469,39 @@
             </div>
           </div>
 
+          <!-- Safety & Stale Plan Alerts -->
+          <div id="dashboard-alerts-banner" class="dashboard-alerts-banner" style="display: none;"></div>
+
+          <!-- Quick CT Upload Dropzone -->
+          <div id="dashboard-upload-dropzone" class="upload-dropzone" tabindex="0" role="button" aria-label="Quick CT Series Upload Dropzone">
+            <input type="file" id="dashboard-file-upload" style="display: none;" accept=".zip,.nii,.nii.gz,.dcm">
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <div>
+                <div style="font-weight: 700; font-size: 13px; color: var(--text-primary);">Quick CT Scan Ingestion (DICOM .zip / .dcm / NIfTI .nii.gz)</div>
+                <div id="dashboard-upload-status" style="font-size: 12px; color: var(--text-secondary);">Drag &amp; drop a preoperative CT archive here, or click to browse files. PHI headers are scrubbed on ingest.</div>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;" onclick="event.stopPropagation()">
+              <label for="dashboard-upload-side" style="font-size: 11.5px; color: var(--text-secondary); font-weight: 600;">Target Side:</label>
+              <select id="dashboard-upload-side" class="case-select" style="width: 110px;">
+                <option value="left" selected>Left Kidney</option>
+                <option value="right">Right Kidney</option>
+              </select>
+            </div>
+          </div>
+
           <!-- Surgery Schedule Table -->
           <div class="section-container">
             <div class="section-header">
-              <div class="section-title">Upcoming Surgical Cases & Planning Pipeline</div>
-              <button class="btn btn-sm btn-outline" onclick="window.createDemoCase()">+ Add Demo Patient</button>
+              <div class="section-title">Upcoming Surgical Cases &amp; Planning Pipeline</div>
+              <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <label id="dashboard-all-cases-wrap" class="toggle-pill-label" style="display: none;">
+                  <input type="checkbox" id="dashboard-all-cases-toggle">
+                  <span>Show All Institutional Cases</span>
+                </label>
+                <button class="btn btn-sm btn-outline" onclick="window.createDemoCase()">+ Add Demo Patient</button>
+              </div>
             </div>
             <table class="comparison-matrix-table" style="width: 100%;">
               <thead>
@@ -481,6 +509,7 @@
                   <th>Patient MRN</th>
                   <th>Clinical Indication</th>
                   <th>Laterality</th>
+                  <th>Scheduled Date</th>
                   <th>Status</th>
                   <th>Attending Surgeon</th>
                   <th>Action</th>
@@ -488,7 +517,7 @@
               </thead>
               <tbody id="dashboard-schedule-tbody">
                 <tr>
-                  <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">Loading patient cases...</td>
+                  <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">Loading patient cases...</td>
                 </tr>
               </tbody>
             </table>
@@ -1311,7 +1340,7 @@
         <section id="view-settings" class="page-view">
           <div class="section-header" style="margin-bottom: 20px;">
             <h2 style="font-size: 18px; font-weight: 700; color: var(--text-primary);">Physician Profile & Privacy Controls</h2>
-            <button class="btn btn-outline" onclick="window.portalLogout()">Sign Out of Vault</button>
+            <button type="button" class="btn btn-outline" id="btn-settings-signout">Sign Out of Vault</button>
           </div>
 
           <div class="section-container">
@@ -1323,6 +1352,38 @@
               <div><strong>Credentials:</strong> <span id="settings-doc-npi">NPI: 1982736450</span></div>
               <div><strong>System Role:</strong> <span id="settings-doc-role" class="state-badge state-ready">CHIEF_SURGEON</span></div>
               <div><strong>Privacy Partition:</strong> <span style="color: var(--accent-teal);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> <span>RESTRICTED_ATTENDING_ONLY</span></span></div>
+            </div>
+          </div>
+
+          <div class="section-container">
+            <div class="section-header" style="margin-bottom: 16px;">
+              <div class="section-title">Operative Rehearsal &amp; Display Preferences</div>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-save-settings-prefs">Save Preferences</button>
+            </div>
+            <div class="case-detail-grid" style="margin-bottom: 0;">
+              <div class="case-form-row">
+                <label for="settings-carm-select">Default C-Arm Hardware Profile</label>
+                <select id="settings-carm-select">
+                  <option value="philips_zenition_70">Philips Zenition 70 (Flat Detector)</option>
+                  <option value="siemens_cios_alpha">Siemens Cios Alpha</option>
+                  <option value="ge_oec_elite">GE OEC Elite CFD</option>
+                </select>
+              </div>
+              <div class="case-form-row">
+                <label for="settings-us-probe-select">Default Ultrasound Transducer</label>
+                <select id="settings-us-probe-select">
+                  <option value="CURV_C5_2">Curvilinear C5-2 (3.5 MHz)</option>
+                  <option value="LIN_L12_4">Linear L12-4 (7.5 MHz)</option>
+                </select>
+              </div>
+              <div class="case-form-row">
+                <label for="settings-theme-select">Workstation Visual Theme</label>
+                <select id="settings-theme-select">
+                  <option value="hybrid">Clinical Hybrid (Light Shell + Dark Viewports)</option>
+                  <option value="light">Clinical Light (Full Bright Workspace)</option>
+                  <option value="dark">Surgical Dark OR (Low-Light Reading Room)</option>
+                </select>
+              </div>
             </div>
           </div>
         </section>
@@ -2972,7 +3033,6 @@
       }
     };
   </script>
-<script src="portal.js?v=20261021_01"></script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
