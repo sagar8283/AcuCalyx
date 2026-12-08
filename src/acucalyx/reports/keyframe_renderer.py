@@ -27,6 +27,108 @@ def _get_font(size: int = 12) -> ImageFont.ImageFont:
         return None
 
 
+def _extract_oriented_mpr_slice(
+    volume_hu: np.ndarray,
+    spatial: SpatialOrientation,
+    target_lps: np.ndarray,
+    plane: str,
+) -> Tuple[np.ndarray, int, int, int, int, bool, bool, float, float]:
+    """
+    Extracts an oriented 2D MPR slice from a [row, col, slice] volume using spatial.affine_matrix.
+
+    Returns:
+        (slice_2d, s_ax, h_ax, v_ax, slice_idx, flip_v, flip_h, h_spacing_mm, v_spacing_mm)
+    """
+    A = spatial.affine_matrix[:3, :3]
+    norms = np.maximum(np.linalg.norm(A, axis=0, keepdims=True), 1e-9)
+    axis_dirs = A / norms
+    axis_spacings = np.linalg.norm(A, axis=0)
+
+    if plane == "axial":
+        s_ax = int(np.argmax(np.abs(axis_dirs[2, :])))
+        rem = [a for a in (0, 1, 2) if a != s_ax]
+        h_ax = rem[0] if abs(axis_dirs[0, rem[0]]) >= abs(axis_dirs[0, rem[1]]) else rem[1]
+        v_ax = rem[1] if h_ax == rem[0] else rem[0]
+        # Axial radiological: Top = Anterior (-Y), Bottom = Posterior (+Y)
+        flip_v = bool(axis_dirs[1, v_ax] < 0.0)
+    elif plane == "coronal":
+        s_ax = int(np.argmax(np.abs(axis_dirs[1, :])))
+        rem = [a for a in (0, 1, 2) if a != s_ax]
+        h_ax = rem[0] if abs(axis_dirs[0, rem[0]]) >= abs(axis_dirs[0, rem[1]]) else rem[1]
+        v_ax = rem[1] if h_ax == rem[0] else rem[0]
+        # Coronal radiological: Top = Superior (+Z), Bottom = Inferior (-Z)
+        flip_v = bool(axis_dirs[2, v_ax] >= 0.0)
+    else:
+        raise ValueError(f"Unsupported MPR plane: {plane}")
+
+    # Radiological horizontal: Left = Patient Right (-X), Right = Patient Left (+X)
+    flip_h = bool(axis_dirs[0, h_ax] < 0.0)
+
+    v_target = spatial.physical_to_voxel(target_lps)
+    n_s = volume_hu.shape[s_ax]
+    slice_idx = int(np.clip(round(v_target[s_ax]), 0, n_s - 1))
+
+    sl = np.take(volume_hu, slice_idx, axis=s_ax).astype(np.float32)
+    # np.take removes s_ax, leaving remaining axes in ascending order
+    rem_asc = [a for a in (0, 1, 2) if a != s_ax]
+    if rem_asc[0] != v_ax:
+        sl = sl.T
+    if flip_v:
+        sl = np.flipud(sl)
+    if flip_h:
+        sl = np.fliplr(sl)
+
+    return (
+        sl,
+        s_ax,
+        h_ax,
+        v_ax,
+        slice_idx,
+        flip_v,
+        flip_h,
+        float(axis_spacings[h_ax]),
+        float(axis_spacings[v_ax]),
+    )
+
+
+def _voxel_to_oriented_px(
+    v_ijk: np.ndarray,
+    shape: Tuple[int, int, int],
+    h_ax: int,
+    v_ax: int,
+    flip_h: bool,
+    flip_v: bool,
+    target_w: int,
+    target_h: int,
+) -> Tuple[float, float]:
+    """Maps continuous voxel coordinates [i, j, k] to oriented 2D keyframe pixel (x, y)."""
+    n_h = shape[h_ax]
+    n_v = shape[v_ax]
+    h_coord = (n_h - 1) - v_ijk[h_ax] if flip_h else v_ijk[h_ax]
+    v_coord = (n_v - 1) - v_ijk[v_ax] if flip_v else v_ijk[v_ax]
+    return float(h_coord * (target_w / n_h)), float(v_coord * (target_h / n_v))
+
+
+def _anisotropic_corridor_offset_px(
+    ex_px: float,
+    ey_px: float,
+    tx_px: float,
+    ty_px: float,
+    margin_mm: float,
+    px_per_mm_x: float,
+    px_per_mm_y: float,
+) -> Optional[Tuple[float, float]]:
+    """Computes perpendicular corridor offset (dx_px, dy_px) in pixel space for an anisotropic grid."""
+    du_mm = (ex_px - tx_px) / max(1e-6, px_per_mm_x)
+    dv_mm = (ey_px - ty_px) / max(1e-6, px_per_mm_y)
+    perp_mm = np.array([-dv_mm, du_mm], dtype=np.float64)
+    norm_mm = float(np.linalg.norm(perp_mm))
+    if norm_mm <= 1e-3:
+        return None
+    perp_unit_mm = perp_mm / norm_mm
+    return float(perp_unit_mm[0] * margin_mm * px_per_mm_x), float(perp_unit_mm[1] * margin_mm * px_per_mm_y)
+
+
 def render_axial_mpr_keyframe(
     volume_hu: np.ndarray,
     spatial: SpatialOrientation,
@@ -43,12 +145,13 @@ def render_axial_mpr_keyframe(
     Renders an Axial MPR CT slice at the puncture target plane (Z = target_z)
     with needle corridor overlay, target reticle, scale bar, and anatomical tags.
     """
-    rows, cols, slices = volume_hu.shape
     v_target = spatial.physical_to_voxel(target_lps)
     v_entry = spatial.physical_to_voxel(entry_lps)
 
-    k_target = int(np.clip(round(v_target[2]), 0, slices - 1))
-    slice_2d = volume_hu[:, :, k_target].astype(np.float32)
+    slice_2d, s_ax, h_ax, v_ax, k_target, flip_v, flip_h, dx, dy = _extract_oriented_mpr_slice(
+        volume_hu, spatial, target_lps, plane="axial"
+    )
+    n_slices = volume_hu.shape[s_ax]
 
     # Window/Level mapping
     lower = window_level - (window_width / 2.0)
@@ -58,40 +161,32 @@ def render_axial_mpr_keyframe(
 
     # Create base RGB image
     base_img = Image.fromarray(norm).convert("RGB")
-    
-    # Calculate physical aspect ratio scaling
-    dx = float(spatial.spacing[1])  # col spacing mm
-    dy = float(spatial.spacing[0])  # row spacing mm
     target_w, target_h = image_size
-    
+
     # Scale base image to desired size
     img = base_img.resize((target_w, target_h), Image.Resampling.BILINEAR)
     draw = ImageDraw.Draw(img)
     font = _get_font()
 
     # Scaling factors from voxel space to output image pixels
-    scale_x = target_w / cols
-    scale_y = target_h / rows
+    scale_x = target_w / volume_hu.shape[h_ax]
+    scale_y = target_h / volume_hu.shape[v_ax]
 
-    # Map target voxel to image pixels (col -> x, row -> y)
-    tx_px = v_target[1] * scale_x
-    ty_px = v_target[0] * scale_y
+    tx_px, ty_px = _voxel_to_oriented_px(v_target, volume_hu.shape, h_ax, v_ax, flip_h, flip_v, target_w, target_h)
+    ex_px, ey_px = _voxel_to_oriented_px(v_entry, volume_hu.shape, h_ax, v_ax, flip_h, flip_v, target_w, target_h)
 
-    # Map entry voxel to image pixels
-    ex_px = v_entry[1] * scale_x
-    ey_px = v_entry[0] * scale_y
-
-    # Trajectory Corridor Overlay
-    # Draw corridor margin (±margin_mm)
-    perp_vec = np.array([-(ey_px - ty_px), ex_px - tx_px], dtype=np.float64)
-    norm_perp = np.linalg.norm(perp_vec)
-    if norm_perp > 1e-3:
-        perp_unit = perp_vec / norm_perp
-        offset_px = (margin_mm / max(1e-3, dx)) * scale_x
-        p1_a = (ex_px + perp_unit[0] * offset_px, ey_px + perp_unit[1] * offset_px)
-        p2_a = (tx_px + perp_unit[0] * offset_px, ty_px + perp_unit[1] * offset_px)
-        p1_b = (ex_px - perp_unit[0] * offset_px, ey_px - perp_unit[1] * offset_px)
-        p2_b = (tx_px - perp_unit[0] * offset_px, ty_px - perp_unit[1] * offset_px)
+    # Trajectory Corridor Overlay (±margin_mm in anisotropic physical space)
+    off = _anisotropic_corridor_offset_px(
+        ex_px, ey_px, tx_px, ty_px, margin_mm,
+        px_per_mm_x=scale_x / max(1e-3, dx),
+        px_per_mm_y=scale_y / max(1e-3, dy),
+    )
+    if off is not None:
+        ox, oy = off
+        p1_a = (ex_px + ox, ey_px + oy)
+        p2_a = (tx_px + ox, ty_px + oy)
+        p1_b = (ex_px - ox, ey_px - oy)
+        p2_b = (tx_px - ox, ty_px - oy)
         # Margin boundaries (dashed corridor lines)
         draw.line([p1_a, p2_a], fill=(245, 158, 11), width=1)
         draw.line([p1_b, p2_b], fill=(245, 158, 11), width=1)
@@ -134,7 +229,7 @@ def render_axial_mpr_keyframe(
     draw.text((target_w - 16, target_h // 2 - 6), "L", fill=(255, 255, 255), font=font)
 
     # Header Banner
-    header_text = f"AXIAL MPR @ TARGET (Z = {target_lps[2]:.1f} mm) [Slice {k_target + 1}/{slices}]"
+    header_text = f"AXIAL MPR @ TARGET (Z = {target_lps[2]:.1f} mm) [Slice {k_target + 1}/{n_slices}]"
     draw.rectangle([(0, 0), (target_w, 20)], fill=(15, 23, 42, 200))
     draw.text((8, 4), header_text, fill=(243, 244, 246), font=font)
 
@@ -161,16 +256,13 @@ def render_coronal_mpr_keyframe(
     Renders a Coronal MPR CT slice along the calyx axis (Y = target_y)
     with longitudinal needle alignment, target reticle, and orientation tags.
     """
-    rows, cols, slices = volume_hu.shape
     v_target = spatial.physical_to_voxel(target_lps)
     v_entry = spatial.physical_to_voxel(entry_lps)
 
-    i_target = int(np.clip(round(v_target[0]), 0, rows - 1))
-    
-    # Extract coronal slice: (cols, slices) -> transpose to (slices, cols)
-    # Flip vertically so Superior (max Z) is at row 0 (Top)
-    slice_raw = volume_hu[i_target, :, :].astype(np.float32)  # shape: (cols, slices)
-    slice_coronal = np.flipud(slice_raw.T)                    # shape: (slices, cols)
+    slice_coronal, s_ax, h_ax, v_ax, i_target, flip_v, flip_h, dx, dz = _extract_oriented_mpr_slice(
+        volume_hu, spatial, target_lps, plane="coronal"
+    )
+    n_coronal_slices = volume_hu.shape[s_ax]
 
     # Window/Level mapping
     lower = window_level - (window_width / 2.0)
@@ -184,31 +276,24 @@ def render_coronal_mpr_keyframe(
     draw = ImageDraw.Draw(img)
     font = _get_font()
 
-    # Coordinate mapping:
-    # Col index (0..cols-1) -> X in pixels (0..target_w)
-    # Slice index (0..slices-1) -> Y in pixels: row = (slices - 1 - k)
-    scale_x = target_w / cols
-    scale_y = target_h / slices
+    scale_x = target_w / volume_hu.shape[h_ax]
+    scale_y = target_h / volume_hu.shape[v_ax]
 
-    tx_px = v_target[1] * scale_x
-    ty_px = ((slices - 1) - v_target[2]) * scale_y
+    tx_px, ty_px = _voxel_to_oriented_px(v_target, volume_hu.shape, h_ax, v_ax, flip_h, flip_v, target_w, target_h)
+    ex_px, ey_px = _voxel_to_oriented_px(v_entry, volume_hu.shape, h_ax, v_ax, flip_h, flip_v, target_w, target_h)
 
-    ex_px = v_entry[1] * scale_x
-    ey_px = ((slices - 1) - v_entry[2]) * scale_y
-
-    dx = float(spatial.spacing[1])  # col spacing mm
-    dz = float(spatial.spacing[2])  # slice spacing mm
-
-    # Trajectory Corridor
-    perp_vec = np.array([-(ey_px - ty_px), ex_px - tx_px], dtype=np.float64)
-    norm_perp = np.linalg.norm(perp_vec)
-    if norm_perp > 1e-3:
-        perp_unit = perp_vec / norm_perp
-        offset_px = (margin_mm / max(1e-3, dx)) * scale_x
-        p1_a = (ex_px + perp_unit[0] * offset_px, ey_px + perp_unit[1] * offset_px)
-        p2_a = (tx_px + perp_unit[0] * offset_px, ty_px + perp_unit[1] * offset_px)
-        p1_b = (ex_px - perp_unit[0] * offset_px, ey_px - perp_unit[1] * offset_px)
-        p2_b = (tx_px - perp_unit[0] * offset_px, ty_px - perp_unit[1] * offset_px)
+    # Trajectory Corridor (±margin_mm using anisotropic dx and dz)
+    off = _anisotropic_corridor_offset_px(
+        ex_px, ey_px, tx_px, ty_px, margin_mm,
+        px_per_mm_x=scale_x / max(1e-3, dx),
+        px_per_mm_y=scale_y / max(1e-3, dz),
+    )
+    if off is not None:
+        ox, oy = off
+        p1_a = (ex_px + ox, ey_px + oy)
+        p2_a = (tx_px + ox, ty_px + oy)
+        p1_b = (ex_px - ox, ey_px - oy)
+        p2_b = (tx_px - ox, ty_px - oy)
         draw.line([p1_a, p2_a], fill=(245, 158, 11), width=1)
         draw.line([p1_b, p2_b], fill=(245, 158, 11), width=1)
 
@@ -250,7 +335,7 @@ def render_coronal_mpr_keyframe(
     draw.text((target_w - 16, target_h // 2 - 6), "L", fill=(255, 255, 255), font=font)
 
     # Header Banner
-    header_text = f"CORONAL MPR @ PUNCTURE AXIS (Y = {target_lps[1]:.1f} mm) [Slice {i_target + 1}/{rows}]"
+    header_text = f"CORONAL MPR @ PUNCTURE AXIS (Y = {target_lps[1]:.1f} mm) [Slice {i_target + 1}/{n_coronal_slices}]"
     draw.rectangle([(0, 0), (target_w, 20)], fill=(15, 23, 42, 200))
     draw.text((8, 4), header_text, fill=(243, 244, 246), font=font)
 
