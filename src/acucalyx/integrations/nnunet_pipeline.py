@@ -27,6 +27,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
+from acucalyx.validation.harness import (
+    compute_dice_coefficient,
+    compute_hd95 as canonical_compute_hd95,
+)
+
 logger = logging.getLogger("acucalyx.integrations.nnunet")
 
 NNUNET_PCNL_LABELS = {
@@ -139,36 +144,16 @@ class NnunetPipelineManager:
     @staticmethod
     def compute_segmentation_dice(pred_mask: np.ndarray, ref_mask: np.ndarray) -> float:
         """Computes Dice Similarity Coefficient between binary predicted and reference masks."""
-        p = pred_mask > 0
-        r = ref_mask > 0
-        intersection = np.logical_and(p, r).sum()
-        total = p.sum() + r.sum()
-        if total == 0:
-            return 1.0  # Both empty -> perfect concordant negative
-        return float((2.0 * intersection) / total)
+        return compute_dice_coefficient(pred_mask, ref_mask)
 
     @staticmethod
     def compute_hd95(pred_mask: np.ndarray, ref_mask: np.ndarray, spacing_mm: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> float:
         """
         Computes 95th percentile Hausdorff Distance (HD95) in physical millimeters.
-        Uses distance transforms from surface boundaries.
         """
-        from scipy.ndimage import distance_transform_edt, binary_erosion
-        p = pred_mask > 0
-        r = ref_mask > 0
-        if not np.any(p) or not np.any(r):
-            return 100.0  # Empty mask penalty
-
-        # Surface voxels
-        p_surf = p ^ binary_erosion(p)
-        r_surf = r ^ binary_erosion(r)
-
-        # Distance maps
-        d_to_r = distance_transform_edt(~r_surf, sampling=spacing_mm[::-1])
-        d_to_p = distance_transform_edt(~p_surf, sampling=spacing_mm[::-1])
-
-        dists_p_to_r = d_to_r[p_surf]
-        dists_r_to_p = d_to_p[r_surf]
-
-        all_dists = np.concatenate([dists_p_to_r, dists_r_to_p])
-        return float(np.percentile(all_dists, 95.0))
+        return canonical_compute_hd95(
+            pred_mask,
+            ref_mask,
+            spacing_mm=spacing_mm,
+            empty_penalty=100.0,
+        )
