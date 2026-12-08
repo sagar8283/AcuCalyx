@@ -24,13 +24,16 @@ from acucalyx.geometry.coordinates import SpatialOrientation
 CALYX_ALIAS_MAP: Dict[str, str] = {
     "LP": "LP",
     "LOWER_POSTERIOR": "LP",
+    "POSTERIOR_LOWER": "LP",
     "LOWER_POLE_POSTERIOR": "LP",
     "LOWER_POLE": "LP",
     "LA": "LA",
     "LOWER_ANTERIOR": "LA",
+    "ANTERIOR_LOWER": "LA",
     "LOWER_POLE_ANTERIOR": "LA",
     "MP": "MP",
     "MIDDLE_POSTERIOR": "MP",
+    "POSTERIOR_MIDDLE": "MP",
     "MID_POSTERIOR": "MP",
     "MID_POLE_POSTERIOR": "MP",
     "MID_POLE": "MP",
@@ -40,16 +43,19 @@ CALYX_ALIAS_MAP: Dict[str, str] = {
     "INTERPOLAR": "MP",
     "MA": "MA",
     "MIDDLE_ANTERIOR": "MA",
+    "ANTERIOR_MIDDLE": "MA",
     "MID_ANTERIOR": "MA",
     "MID_POLE_ANTERIOR": "MA",
     "MIDDLE_POLE_ANTERIOR": "MA",
     "INTERPOLAR_ANTERIOR": "MA",
     "UP": "UP",
     "UPPER_POSTERIOR": "UP",
+    "POSTERIOR_UPPER": "UP",
     "UPPER_POLE_POSTERIOR": "UP",
     "UPPER_POLE": "UP",
     "UA": "UA",
     "UPPER_ANTERIOR": "UA",
+    "ANTERIOR_UPPER": "UA",
     "UPPER_POLE_ANTERIOR": "UA",
 }
 
@@ -114,12 +120,19 @@ def extract_centerline_from_mask(
     if int(np.sum(mask_bool)) < min_voxels:
         return np.empty((0, 3), dtype=float)
 
+    from scipy import ndimage
     from skimage.morphology import skeletonize
 
     skel = skeletonize(mask_bool)
     skel_pts = np.argwhere(skel)
     if len(skel_pts) == 0:
-        return np.empty((0, 3), dtype=float)
+        # Fallback for even-width tubes where 3D thinning erodes to empty:
+        # extract medial-axis ridge via Euclidean distance transform local maxima.
+        edt = ndimage.distance_transform_edt(mask_bool, sampling=spatial_orientation.spacing)
+        ridge = mask_bool & (edt >= ndimage.maximum_filter(edt, size=3) - 1e-6) & (edt > 0)
+        skel_pts = np.argwhere(ridge)
+        if len(skel_pts) == 0:
+            return np.empty((0, 3), dtype=float)
     if len(skel_pts) == 1:
         return np.asarray(spatial_orientation.voxel_to_physical(skel_pts), dtype=float).reshape(-1, 3)
 
