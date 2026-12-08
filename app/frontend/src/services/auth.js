@@ -118,14 +118,25 @@ class AuthService {
   }
 
   async listDemoProfiles() {
-    const res = await fetch('/api/auth/demo-profiles');
-    if (res.status === 404 || res.status === 403) {
+    if (this._demoProfilesCache !== undefined) {
+      return this._demoProfilesCache;
+    }
+    try {
+      const res = await fetch('/api/auth/demo-profiles');
+      if (res.status === 403 || res.status === 404) {
+        this._demoProfilesCache = [];
+        return [];
+      }
+      if (!res.ok) {
+        throw new Error(await this._extractErrorMessage(res, 'Could not load demo profiles'));
+      }
+      const profiles = await res.json();
+      this._demoProfilesCache = Array.isArray(profiles) ? profiles : [];
+      return this._demoProfilesCache;
+    } catch (err) {
+      console.warn('Demo profile discovery unavailable:', err);
       return [];
     }
-    if (!res.ok) {
-      throw new Error(await this._extractErrorMessage(res, 'Could not load demo profiles'));
-    }
-    return res.json();
   }
 
   async loginDemoDoctor(username) {
@@ -134,11 +145,16 @@ class AuthService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username })
     });
-    if (res.status === 404) {
-      throw new Error('Passwordless demo login is not enabled on this server yet. Please use Sign In with your credentials.');
+    if (res.status === 403 || res.status === 404) {
+      const err = new Error('Sandbox demo login is disabled in production mode — please use Sign In with your credentials.');
+      err.status = res.status;
+      err.code = 'DEMO_DISABLED';
+      throw err;
     }
     if (!res.ok) {
-      throw new Error(await this._extractErrorMessage(res, 'Demo sign-in failed'));
+      const err = new Error(await this._extractErrorMessage(res, 'Demo sign-in failed'));
+      err.status = res.status;
+      throw err;
     }
     const data = await res.json();
     this._setSession(data.doctor, data.access_token);
@@ -158,7 +174,7 @@ class AuthService {
     } finally {
       this._clearSession();
       window.dispatchEvent(new CustomEvent('acucalyx:doctor-changed', { detail: null }));
-      if (redirect) {
+      if (redirect && !window.__acucalyxRouterActive) {
         window.location.hash = '#/landing';
       }
     }

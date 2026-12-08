@@ -13,6 +13,7 @@ export class Router {
     this.routes = routes;
     this.topbar = topbar;
     this.currentRoute = null;
+    this.pendingRedirectRoute = null;
     this.init();
   }
 
@@ -23,7 +24,18 @@ export class Router {
   }
 
   navigate(routeName) {
-    window.location.hash = `#/${routeName}`;
+    const targetHash = `#/${routeName}`;
+    if (window.location.hash === targetHash) {
+      this.handleHashChange(true);
+    } else {
+      window.location.hash = targetHash;
+    }
+  }
+
+  consumePendingRedirect() {
+    const route = this.pendingRedirectRoute;
+    this.pendingRedirectRoute = null;
+    return route;
   }
 
   getRouteFromHash() {
@@ -45,14 +57,15 @@ export class Router {
     if (!PUBLIC_ROUTES.has(routeName) && routeName !== 'not-found' && !authService.isAuthenticated()) {
       const attemptedRoute = routeName;
       routeName = 'landing';
-      if (window.location.hash !== '#/landing') {
-        window.location.hash = '#/landing';
-      }
       if (attemptedRoute !== 'dashboard') {
+        this.pendingRedirectRoute = attemptedRoute;
         showToast('Please sign in or launch a demo clinician vault to open clinical workspace.', 'info', 4000);
         if (typeof window.openAuthExperience === 'function') {
           window.openAuthExperience('signin');
         }
+      }
+      if (window.location.hash !== '#/landing') {
+        window.location.hash = '#/landing';
       }
     }
 

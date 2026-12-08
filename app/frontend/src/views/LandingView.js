@@ -13,7 +13,7 @@ export class LandingView {
     this._bound = false;
   }
 
-  mount() {
+  async mount() {
     if (!this.container) {
       this.container = document.getElementById('view-landing');
     }
@@ -33,13 +33,18 @@ export class LandingView {
     });
 
     // Topbar / Hero CTAs opening unified Auth modal or #/login on the requested tab
-    const openAuthTab = (tabName) => {
+    const openAuthTab = (tabName, prefillUsername = '') => {
       if (typeof window.openAuthExperience === 'function') {
         window.openAuthExperience(tabName);
       } else if (typeof window.portalOpenLogin === 'function') {
         window.portalOpenLogin(tabName);
       } else {
         window.location.hash = '#/login';
+      }
+      if (prefillUsername) {
+        const userEl = document.getElementById('login-username');
+        if (userEl) userEl.value = prefillUsername;
+        document.getElementById('login-password')?.focus();
       }
     };
 
@@ -48,6 +53,27 @@ export class LandingView {
     document.getElementById('landing-btn-signup')?.addEventListener('click', () => openAuthTab('signup'));
     document.getElementById('landing-btn-launch-demo')?.addEventListener('click', () => openAuthTab('demo'));
     document.getElementById('landing-hero-demo')?.addEventListener('click', () => openAuthTab('demo'));
+
+    // Check if sandbox demo profiles are enabled on this backend
+    const demoProfiles = await authService.listDemoProfiles();
+    if (!Array.isArray(demoProfiles) || demoProfiles.length === 0) {
+      const btnNavDemo = document.getElementById('landing-btn-launch-demo');
+      const btnHeroDemo = document.getElementById('landing-hero-demo');
+      if (btnNavDemo) btnNavDemo.style.display = 'none';
+      if (btnHeroDemo) btnHeroDemo.style.display = 'none';
+      const grid = this.container.querySelector('.landing-doctors-grid');
+      if (grid) {
+        grid.innerHTML = `
+          <div class="auth-demo-disabled-note" style="grid-column: 1 / -1;">
+            <strong>Sandbox demo disabled in production — use Sign In</strong>
+            <p>Passwordless demo profiles are disabled in production mode. Sign in with your institutional clinician credentials or register an account.</p>
+            <button type="button" class="btn btn-primary btn-sm" id="landing-prod-signin-btn">Sign In</button>
+          </div>
+        `;
+        document.getElementById('landing-prod-signin-btn')?.addEventListener('click', () => openAuthTab('signin'));
+      }
+      return;
+    }
 
     // 1-click Demo Doctor cards
     this.container.querySelectorAll('[data-demo-username]').forEach((btn) => {
@@ -60,10 +86,13 @@ export class LandingView {
         try {
           const doc = await authService.loginDemoDoctor(username);
           showToast(`Signed in to ${doc.full_name}'s private vault.`, 'success');
-          window.location.hash = '#/dashboard';
         } catch (err) {
           showToast(err.message, 'warning', 4500);
-          openAuthTab('signin');
+          if (err.status === 403 || err.status === 404 || err.code === 'DEMO_DISABLED') {
+            openAuthTab('signin', username);
+          } else {
+            openAuthTab('signin');
+          }
         } finally {
           btn.disabled = false;
           btn.innerHTML = originalHtml;

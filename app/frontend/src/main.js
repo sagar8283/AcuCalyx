@@ -201,6 +201,7 @@ class AcuCalyxApplication {
       const status = evt?.detail?.status;
       if (status === 401 && authService.isAuthenticated()) {
         authService._clearSession();
+        caseService.resetSession();
       }
       if (now - lastAuthPromptAt < 1500) return;
       lastAuthPromptAt = now;
@@ -216,7 +217,7 @@ class AcuCalyxApplication {
       }
     });
 
-    // Re-render when doctor identity changes
+    // Re-render when doctor identity changes (single authority for post-auth navigation & reset)
     window.addEventListener('acucalyx:doctor-changed', async () => {
       if (authService.isAuthenticated()) {
         await this.topbar.populateCaseList();
@@ -228,13 +229,17 @@ class AcuCalyxApplication {
             console.warn('Case selection on login deferred:', e);
           }
         }
+        const pendingRoute = this.router.consumePendingRedirect();
         const currentHash = (window.location.hash || '').replace(/^#\/?/, '').trim();
-        if (!currentHash || currentHash === 'landing' || currentHash === 'login') {
+        if (pendingRoute) {
+          this.router.navigate(pendingRoute);
+        } else if (!currentHash || currentHash === 'landing' || currentHash === 'login') {
           this.router.navigate('dashboard');
         } else {
           this.router.handleHashChange(true);
         }
       } else {
+        caseService.resetSession();
         const sel = document.getElementById('case-select');
         if (sel) sel.innerHTML = '<option value="">Sign in to view cases</option>';
         this.router.navigate('landing');

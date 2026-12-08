@@ -53,7 +53,9 @@ export class DoctorLoginModal {
   }
 
   init() {
+    this.demoEnabled = true;
     this._ensureWidget();
+    this.refreshDemoAvailability();
 
     window.portalOpenLogin = (tab = 'demo') => this.open(tab);
     window.openAuthExperience = (tab = 'demo') => this.open(tab);
@@ -63,6 +65,23 @@ export class DoctorLoginModal {
     document.getElementById('btn-close-login-modal')?.addEventListener('click', () => {
       this.close();
     });
+  }
+
+  async refreshDemoAvailability() {
+    const profiles = await authService.listDemoProfiles();
+    this.demoEnabled = Array.isArray(profiles) && profiles.length > 0;
+    const panel = this.widgetEl?.querySelector('#auth-panel-demo');
+    if (panel && !this.demoEnabled) {
+      panel.innerHTML = `
+        <div class="auth-demo-disabled-note">
+          <strong>Sandbox demo disabled in production — use Sign In</strong>
+          <p>Demo clinician profiles are disabled when running in production mode without demo access enabled. Please sign in with your hospital credentials.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="auth-demo-goto-signin">Go to Sign In</button>
+        </div>
+      `;
+      panel.querySelector('#auth-demo-goto-signin')?.addEventListener('click', () => this.setTab('signin'));
+    }
+    return this.demoEnabled;
   }
 
   _ensureWidget() {
@@ -232,13 +251,13 @@ export class DoctorLoginModal {
           const doc = await authService.loginDemoDoctor(username);
           this._onAuthSuccess(doc);
         } catch (err) {
-          this._showError(err.message);
-          if (err.message.toLowerCase().includes('not enabled')) {
+          if (err.status === 403 || err.status === 404 || err.code === 'DEMO_DISABLED') {
             this.setTab('signin');
             const userEl = document.getElementById('login-username');
             if (userEl) userEl.value = username || '';
             document.getElementById('login-password')?.focus();
           }
+          this._showError(err.message);
         } finally {
           card.disabled = false;
           if (actionLabel) actionLabel.textContent = 'Enter Vault →';
@@ -389,10 +408,6 @@ export class DoctorLoginModal {
   _onAuthSuccess(doc, toastMsg = null) {
     this.close();
     showToast(toastMsg || `Signed in as ${doc.full_name}. Private vault active.`, 'success');
-    const currentHash = (window.location.hash || '').replace('#/', '').replace('#', '');
-    if (!currentHash || currentHash === 'landing' || currentHash === 'login') {
-      window.location.hash = '#/dashboard';
-    }
   }
 
   mountInto(slotEl, tab = 'demo') {

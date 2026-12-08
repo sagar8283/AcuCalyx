@@ -16,10 +16,12 @@ export class Sidebar {
     // Listen for doctor auth changes
     authService.subscribe((doctor) => this.renderDoctor(doctor));
 
-    // Listen for case selection changes
+    // Listen for case selection and session reset changes
     caseService.subscribe((event, payload) => {
       if (event === 'case_selected') {
         this.renderActiveCase(payload);
+      } else if (event === 'case_cleared') {
+        this.clearActiveCase();
       }
     });
 
@@ -78,6 +80,20 @@ export class Sidebar {
       const sex = meta.patient_sex || 'M';
       patientEl.textContent = `${ptId} (${age}y / ${sex})`;
     }
+  }
+
+  clearActiveCase() {
+    const caseIdEl = document.getElementById('sidebar-case-id');
+    const patientEl = document.getElementById('sidebar-patient-info');
+    const stateEl = document.getElementById('sidebar-case-state');
+
+    if (caseIdEl) caseIdEl.textContent = 'No Case Selected';
+    if (patientEl) patientEl.textContent = 'Select case from directory';
+    if (stateEl) {
+      stateEl.textContent = 'NONE';
+      stateEl.className = 'case-card-state';
+    }
+    this.updatePatientCount(0);
   }
 
   updatePatientCount(count) {

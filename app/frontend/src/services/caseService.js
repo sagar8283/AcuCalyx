@@ -10,7 +10,23 @@ class CaseService {
     this.currentCaseId = null;
     this.currentMeta = null;
     this.currentCandidates = [];
+    this.currentSelectedCandidateId = null;
     this.listeners = new Set();
+  }
+
+  resetSession() {
+    this.currentCaseId = null;
+    this.currentMeta = null;
+    this.currentCandidates = [];
+    this.currentSelectedCandidateId = null;
+    if (typeof window !== 'undefined') {
+      window.currentCaseId = null;
+      window.currentCaseMeta = null;
+      window.currentCandidates = [];
+      window.selectedCandidateId = null;
+      window.activeTrajectoryId = null;
+    }
+    this.notify('case_cleared', null);
   }
 
   subscribe(callback) {
