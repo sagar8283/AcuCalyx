@@ -54,6 +54,7 @@ export class Router {
 
     // 3. Update breadcrumbs
     const labels = {
+      landing: 'AcuCalyx™ Clinical Portal',
       dashboard: 'Surgical Control Center',
       cases: 'Private Patient Directory',
       cockpit: '3D Rehearsal Cockpit',

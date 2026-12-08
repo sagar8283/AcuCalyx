@@ -13,6 +13,7 @@ import { SummaryCardModal } from './components/Modals/SummaryCardModal.js';
 import { DoctorLoginModal } from './components/Modals/DoctorLoginModal.js';
 import { showToast } from './components/Toast.js';
 
+import { LandingView } from './views/LandingView.js';
 import { DashboardView } from './views/DashboardView.js';
 import { PatientDirectoryView } from './views/PatientDirectoryView.js';
 import { CockpitView } from './views/CockpitView.js';
@@ -54,6 +55,7 @@ class AcuCalyxApplication {
 
     // 3. Initialize Views
     const views = {
+      landing: new LandingView(),
       dashboard: new DashboardView(),
       cases: new PatientDirectoryView(),
       cockpit: new CockpitView(),
