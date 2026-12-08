@@ -132,20 +132,44 @@ export class Topbar {
 
   renderDoctorBadge(doctor) {
     const badge = document.getElementById('topbar-doctor-badge');
-    if (!badge) return;
-    if (!doctor) {
-      badge.innerHTML = `
-        <span class="vault-dot" style="background-color: #94a3b8"></span>
-        <span class="vault-text"><strong>Session:</strong> Guest</span>
-      `;
-      return;
+    const authActions = document.getElementById('topbar-auth-actions');
+    if (badge) {
+      if (!doctor) {
+        badge.innerHTML = `
+          <span class="vault-dot" style="background-color: #94a3b8"></span>
+          <span class="vault-text"><strong>Session:</strong> Guest</span>
+        `;
+      } else {
+        const color = escapeHtml(doctor.avatar_color || '#00e5a3');
+        const shortName = escapeHtml((doctor.full_name || '').split(',')[0]);
+        badge.innerHTML = `
+          <span class="vault-dot" style="background-color: ${color}"></span>
+          <span class="vault-text"><strong>Vault:</strong> ${shortName}</span>
+        `;
+      }
     }
-    const color = escapeHtml(doctor.avatar_color || '#00e5a3');
-    const shortName = escapeHtml((doctor.full_name || '').split(',')[0]);
-    badge.innerHTML = `
-      <span class="vault-dot" style="background-color: ${color}"></span>
-      <span class="vault-text"><strong>Vault:</strong> ${shortName}</span>
-    `;
+
+    if (authActions) {
+      if (!doctor) {
+        authActions.innerHTML = `
+          <button type="button" class="btn btn-sm" id="topbar-btn-signin">Sign In</button>
+          <button type="button" class="btn btn-primary btn-sm" id="topbar-btn-signup">Sign Up</button>
+        `;
+        document.getElementById('topbar-btn-signin')?.addEventListener('click', () => {
+          window.openAuthExperience ? window.openAuthExperience('signin') : window.portalOpenLogin?.();
+        });
+        document.getElementById('topbar-btn-signup')?.addEventListener('click', () => {
+          window.openAuthExperience ? window.openAuthExperience('signup') : window.portalOpenLogin?.();
+        });
+      } else {
+        authActions.innerHTML = `
+          <button type="button" class="btn btn-sm" id="topbar-btn-switch-doctor" title="Switch Attending Physician">Switch Doctor</button>
+        `;
+        document.getElementById('topbar-btn-switch-doctor')?.addEventListener('click', () => {
+          window.openAuthExperience ? window.openAuthExperience('demo') : window.portalOpenLogin?.();
+        });
+      }
+    }
   }
 
   setBreadcrumb(label) {

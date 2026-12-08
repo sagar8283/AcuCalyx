@@ -227,6 +227,7 @@
         </div>
 
         <div class="topbar-right" style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
+          <div id="topbar-auth-actions" style="display: flex; align-items: center; gap: 6px;"></div>
           <select id="theme-select" class="theme-select" onchange="applyAppTheme(this.value)" style="width: 78px; padding: 3px 6px; font-size: 10.5px;" title="Switch Theme">
             <option value="hybrid" selected>Clinical</option>
             <option value="light">Light</option>
@@ -1311,6 +1312,20 @@
           </div>
         </section>
 
+        <!-- VIEW 8: Standalone Authentication Route (#/login) -->
+        <section id="view-login" class="page-view">
+          <div class="auth-standalone-shell">
+            <div class="auth-standalone-card">
+              <div class="auth-standalone-header">
+                <a href="#/landing" class="auth-back-link">← Back to AcuCalyx™ Portal</a>
+                <h2>Clinical Staff Access &amp; Private Vault</h2>
+                <p>Sign in with hospital credentials, register a clinician account, or launch a sandbox demo vault.</p>
+              </div>
+              <div id="login-page-slot"></div>
+            </div>
+          </div>
+        </section>
+
       </div> <!-- /views-container -->
     </main> <!-- /clinical-main -->
   </div> <!-- /app-shell -->
@@ -1329,60 +1344,7 @@
         <button class="btn btn-sm" id="btn-close-login-modal" onclick="window.portalCloseLogin()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
 
-      <div class="modal-body" style="padding: 20px;">
-        <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 16px;">
-          Switch between attending physicians to verify <strong>Strict Patient Data Privacy Isolation</strong>. Each physician's patient records and DICOM scans remain strictly private.
-        </p>
-
-        <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px;">
-          Fast Demo Switcher (Pre-Configured Clinicians)
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px;">
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('elena.chen')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #0284c7; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">EC</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Elena Chen, MD, FACS</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Chief of Endourology & Minimally Invasive Surgery</div>
-            </div>
-            <span class="state-badge state-ready" style="margin-left: auto;">Chief</span>
-          </button>
-
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('marcus.ramirez')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #047857; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">MR</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Marcus Ramirez, MD</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Attending Interventional Urologist</div>
-            </div>
-            <span class="state-badge" style="margin-left: auto; background: rgba(4,120,87,0.15); color: #047857;">Attending</span>
-          </button>
-
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('sarah.jenkins')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #7c3aed; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">SJ</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Sarah Jenkins, MD</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Endourology & Robotics Fellow</div>
-            </div>
-            <span class="state-badge" style="margin-left: auto; background: rgba(124,58,237,0.15); color: #7c3aed;">Fellow</span>
-          </button>
-        </div>
-
-        <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px;">
-          Or Sign In with Hospital Credentials
-        </div>
-
-        <form onsubmit="event.preventDefault(); window.portalSwitchDoctor(document.getElementById('login-username').value, document.getElementById('login-password').value);">
-          <div style="margin-bottom: 12px;">
-            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Username or Hospital Email</label>
-            <input type="text" id="login-username" value="" placeholder="e.g. elena.chen" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
-          </div>
-          <div style="margin-bottom: 16px;">
-            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Password</label>
-            <input type="password" id="login-password" value="" placeholder="Enter hospital password" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
-          </div>
-          <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Authenticate & Open Private Vault</button>
-        </form>
-      </div>
+      <div class="modal-body" id="auth-modal-slot" style="padding: 20px;"></div>
     </div>
   </div>
 
