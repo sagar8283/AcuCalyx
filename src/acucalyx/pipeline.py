@@ -16,8 +16,9 @@ Coordinates all modules from clinical CT ingestion through to:
 - Cryptographic SHA-256 provenance tracking
 """
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from enum import Enum
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -48,6 +49,7 @@ from acucalyx.anatomy.segmentation import (
     AnatomicalCorridorMasks, OrganLabel, StructureProvenance,
     derive_pleural_reflection_envelope, derive_intercostal_neurovascular_risk_zone
 )
+from acucalyx.anatomy.qc import run_segmentation_qc, SegmentationQCResult
 from acucalyx.planning.entry_regions import (
     extract_body_surface_mask, sample_hierarchical_flank_points, FlankSkinPoint
 )
@@ -58,7 +60,8 @@ from acucalyx.planning.scope_model import STANDARD_RIGID_NEPHROSCOPE, FLEXIBLE_C
 from acucalyx.planning.stone_reach import evaluate_access_stone_reach
 from acucalyx.planning.pareto_optimizer import (
     CandidateTrajectory, extract_pareto_frontier,
-    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult
+    optimize_pcnl_access_candidates, PlanStatus, PlanEvaluationResult,
+    DEFAULT_MIN_CLEARANCE_THRESHOLD_MM,
 )
 from acucalyx.uncertainty.monte_carlo import (
     run_monte_carlo_clearance_analysis, MonteCarloRiskAssessment
@@ -70,6 +73,26 @@ from acucalyx.fluoroscopy.projection_simulator import (
 from acucalyx.reports.planning_report import generate_preoperative_planning_pdf
 
 logger = logging.getLogger("acucalyx.pipeline")
+
+# Maximum allowable Monte Carlo collision probability per hazard.
+# Clinical reviewer to confirm threshold.
+DEFAULT_MAX_COLLISION_PROBABILITY = 0.05
+
+
+def _write_provenance_json(out_path: Path, provenance: CaseProvenanceRecord) -> None:
+    """Writes provenance.json with an additive provenance_hash_sha256 digest."""
+    prov_dict = asdict(provenance)
+    prov_dict["provenance_hash_sha256"] = hashlib.sha256(
+        json.dumps(prov_dict, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    with open(out_path / "provenance.json", "w") as f:
+        json.dump(prov_dict, f, indent=2)
+
+
+def derive_mc_seed(base_seed: int, candidate_id: str, hazard_name: str) -> int:
+    """Derives an independent deterministic 64-bit RNG seed per (candidate, hazard)."""
+    digest = hashlib.sha256(f"{base_seed}:{candidate_id}:{hazard_name}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
 
 
 @dataclass
@@ -88,6 +111,8 @@ class PlanningPipelineResult:
     report_pdf_path: Optional[Path]
     output_dir: Path
     status: str  # 'SUCCESS', 'GATE_REJECTED', 'PARTIAL'
+    missing_hazards: List[str] = field(default_factory=list)
+    excluded_for_uncertainty: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class SegmentationMethod(str, Enum):
@@ -440,11 +465,31 @@ def run_planning_pipeline(
     # Fail-closed check
     if not quality_gate.passed and not cfg.get("allow_marginal", False):
         logger.error(f"Image quality gate failed for {case_id}: {quality_gate.rejection_reasons}")
-        # Save quality.json and provenance.json
+        # Save quality.json, provenance.json, and pcs_visibility.json
+        quality_dict = asdict(quality_gate)
+        quality_dict["segmentation_qc"] = {}
         with open(out_path / "quality.json", "w") as f:
-            json.dump(asdict(quality_gate), f, indent=2)
-        with open(out_path / "provenance.json", "w") as f:
-            json.dump(asdict(provenance), f, indent=2)
+            json.dump(quality_dict, f, indent=2)
+        _write_provenance_json(out_path, provenance)
+        rejected_is_contrast = (
+            bool(quality_gate.is_contrast_enhanced)
+            if quality_gate.is_contrast_enhanced is not None
+            else bool(cfg.get("is_contrast_enhanced", False))
+        )
+        with open(out_path / "pcs_visibility.json", "w") as f:
+            json.dump(
+                {
+                    "state": "UNAVAILABLE",
+                    "reasons": list(quality_gate.rejection_reasons) or ["DICOM Quality Gate Rejected."],
+                    "is_contrast_enhanced": rejected_is_contrast,
+                    "confidence_score": 0.0,
+                    "fluid_cavity_volume_mm3": 0.0,
+                    "mean_internal_hu": 0.0,
+                    "allows_direct_puncture_lock": False,
+                },
+                f,
+                indent=2,
+            )
         return PlanningPipelineResult(
             case_id=case_id,
             provenance=provenance,
@@ -465,7 +510,9 @@ def run_planning_pipeline(
             mesh_exports={},
             report_pdf_path=None,
             output_dir=out_path,
-            status="GATE_REJECTED"
+            status="GATE_REJECTED",
+            missing_hazards=[],
+            excluded_for_uncertainty=[],
         )
 
     # -------------------------------------------------------------
@@ -522,6 +569,8 @@ def run_planning_pipeline(
     nv_mask = anatomy_masks.get_mask(
         OrganLabel.INTERCOSTAL_NV_BUNDLE_LEFT if side == "left" else OrganLabel.INTERCOSTAL_NV_BUNDLE_RIGHT
     )
+    liver_mask = anatomy_masks.get_mask(OrganLabel.LIVER)
+    spleen_mask = anatomy_masks.get_mask(OrganLabel.SPLEEN)
 
     # -------------------------------------------------------------
     # Step 3: Stone Detection, Volumetry, & Attenuation
@@ -552,7 +601,11 @@ def run_planning_pipeline(
     # Step 4: Collecting System Visibility Gate
     # -------------------------------------------------------------
     logger.info("Evaluating pelvicalyceal system visibility...")
-    is_contrast = bool(cfg.get("is_contrast_enhanced", False))
+    is_contrast = (
+        quality_gate.is_contrast_enhanced
+        if (quality_gate is not None and quality_gate.is_contrast_enhanced is not None)
+        else bool(cfg.get("is_contrast_enhanced", False))
+    )
     pcs_result = classify_collecting_system_visibility(
         ct_volume_hu=volume_hu,
         kidney_mask=kidney_mask,
@@ -602,6 +655,113 @@ def run_planning_pipeline(
     df_colon = DistanceField(colon_mask, spatial) if (colon_mask is not None and np.any(colon_mask)) else None
     df_pleura = DistanceField(pleura_mask, spatial) if (pleura_mask is not None and np.any(pleura_mask)) else None
     df_ribs = DistanceField(ribs_mask, spatial) if (ribs_mask is not None and np.any(ribs_mask)) else None
+    df_liver = DistanceField(liver_mask, spatial) if (liver_mask is not None and np.any(liver_mask)) else None
+    df_spleen = DistanceField(spleen_mask, spatial) if (spleen_mask is not None and np.any(spleen_mask)) else None
+    df_nv = DistanceField(nv_mask, spatial) if (nv_mask is not None and np.any(nv_mask)) else None
+
+    # Uncertainty terms (mm): (distance_field, hazard_name, geometry, segmentation, position).
+    # Newly added liver, spleen, and intercostal_nv_bundle terms: clinical reviewer to confirm.
+    hazard_specs = [
+        (df_colon, "colon", 1.0, 1.5, 2.5),
+        (df_pleura, "pleural_recess", 1.0, 2.0, 3.0),
+        (df_ribs, "rib_bone", 0.5, 0.5, 1.0),
+        (df_liver, "liver", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_spleen, "spleen", 1.0, 1.5, 2.5),  # clinical reviewer to confirm
+        (df_nv, "intercostal_nv_bundle", 0.5, 1.0, 1.0),  # clinical reviewer to confirm
+    ]
+
+    # Required hazard coverage check (fail closed unless explicitly overridden)
+    required_hazards = [
+        ("colon", df_colon),
+        ("pleural_recess", df_pleura),
+        ("rib_bone", df_ribs),
+    ]
+    missing_hazards: List[str] = [name for name, df in required_hazards if df is None]
+    allow_missing_hazards = bool(cfg.get("allow_missing_hazards", False)) or bool(demo_mode)
+    anatomy_supported = True
+    if missing_hazards:
+        if allow_missing_hazards:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); proceeding because "
+                "allow_missing_hazards or demo_mode is enabled.",
+                ", ".join(missing_hazards),
+            )
+        else:
+            logger.warning(
+                "Required hazard segmentation missing/empty (%s); failing closed with "
+                "NO_PLAN_UNSUPPORTED_ANATOMY.",
+                ", ".join(missing_hazards),
+            )
+            anatomy_supported = False
+
+    # Provenance-based anatomy support check (fail closed on heuristic fallback or missing provenance)
+    required_prov_labels = [
+        (OrganLabel.KIDNEY_LEFT if side.lower() == "left" else OrganLabel.KIDNEY_RIGHT).value,
+        OrganLabel.COLON.value,
+    ]
+    rib_prov_labels = (
+        [OrganLabel.RIB_LEFT_11.value, OrganLabel.RIB_LEFT_12.value]
+        if side.lower() == "left"
+        else [OrganLabel.RIB_RIGHT_11.value, OrganLabel.RIB_RIGHT_12.value]
+    )
+    has_missing_prov = any(
+        lbl not in anatomy_masks.provenance for lbl in required_prov_labels
+    ) or not any(lbl in anatomy_masks.provenance for lbl in rib_prov_labels)
+    has_heuristic_prov = any(
+        p.segmentation_status == "HEURISTIC_FALLBACK"
+        for p in anatomy_masks.provenance.values()
+    )
+    allow_heuristic_anatomy = bool(cfg.get("allow_heuristic_anatomy", False)) or bool(demo_mode)
+    if has_missing_prov or has_heuristic_prov:
+        if allow_heuristic_anatomy:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "proceeding because allow_heuristic_anatomy or demo_mode is enabled."
+            )
+        else:
+            logger.warning(
+                "Anatomical segmentation uses heuristic fallback or lacks clinical provenance; "
+                "failing closed with NO_PLAN_UNSUPPORTED_ANATOMY."
+            )
+            anatomy_supported = False
+
+    # Automated segmentation QC for kidney and hazard masks
+    kidney_label = OrganLabel.KIDNEY_LEFT if side.lower() == "left" else OrganLabel.KIDNEY_RIGHT
+    pleura_label = OrganLabel.PLEURAL_ENVELOPE_LEFT if side.lower() == "left" else OrganLabel.PLEURAL_ENVELOPE_RIGHT
+    nv_label = OrganLabel.INTERCOSTAL_NV_BUNDLE_LEFT if side.lower() == "left" else OrganLabel.INTERCOSTAL_NV_BUNDLE_RIGHT
+    empty_mask = np.zeros_like(volume_hu, dtype=bool)
+    qc_targets = [
+        (kidney_label, kidney_mask if kidney_mask is not None else empty_mask, kidney_label.value, True, False),
+        (OrganLabel.COLON, colon_mask if colon_mask is not None else empty_mask, "colon", True, True),
+        (pleura_label, pleura_mask if pleura_mask is not None else empty_mask, "pleural_recess", True, True),
+        ("rib_bone", ribs_mask if ribs_mask is not None else empty_mask, "rib_bone", True, True),
+    ]
+    for opt_lbl, opt_mask, opt_name in [
+        (OrganLabel.LIVER, liver_mask, "liver"),
+        (OrganLabel.SPLEEN, spleen_mask, "spleen"),
+        (nv_label, nv_mask, "intercostal_nv_bundle"),
+    ]:
+        if opt_mask is not None:
+            qc_targets.append((opt_lbl, opt_mask, opt_name, False, False))
+
+    segmentation_qc_results: Dict[str, SegmentationQCResult] = {}
+    for qc_lbl, qc_mask, qc_key, is_required, is_hazard in qc_targets:
+        qc_res = run_segmentation_qc(qc_lbl, qc_mask, spatial, ct_volume_hu=volume_hu)
+        segmentation_qc_results[qc_key] = qc_res
+        if not is_required:
+            continue
+        if "EMPTY_MASK" in qc_res.qc_flags or not qc_res.is_acceptable:
+            if (is_hazard and allow_missing_hazards) or demo_mode:
+                logger.warning("Segmentation QC unacceptable for %s (%s); overridden.", qc_key, qc_res.qc_flags)
+            else:
+                logger.warning("Segmentation QC failed for required %s (%s); failing closed.", qc_key, qc_res.qc_flags)
+                anatomy_supported = False
+        elif not qc_res.is_volume_plausible:
+            if allow_heuristic_anatomy:
+                logger.warning("Segmentation QC implausible volume for %s (%s); overridden.", qc_key, qc_res.qc_flags)
+            else:
+                logger.warning("Segmentation QC implausible volume for %s (%s); failing closed.", qc_key, qc_res.qc_flags)
+                anatomy_supported = False
 
     candidates: List[CandidateTrajectory] = []
     cand_counter = 1
@@ -616,40 +776,20 @@ def run_planning_pipeline(
             is_coax, angle_dev = zone.is_trajectory_coaxial(traj.unit_direction)
 
             # Evaluate clearances
-            hazard_evals: List[HazardClearanceResult] = []
-            if df_colon is not None:
-                h_col = df_colon.evaluate_trajectory_clearance(
+            hazard_evals: List[HazardClearanceResult] = [
+                df.evaluate_trajectory_clearance(
                     trajectory=traj,
-                    hazard_name="colon",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=1.5,
-                    uncertainty_position=2.5
+                    hazard_name=h_name,
+                    uncertainty_geometry=u_geom,
+                    uncertainty_segmentation=u_seg,
+                    uncertainty_position=u_pos,
                 )
-                hazard_evals.append(h_col)
-            if df_pleura is not None:
-                h_pl = df_pleura.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="pleural_recess",
-                    uncertainty_geometry=1.0,
-                    uncertainty_segmentation=2.0,
-                    uncertainty_position=3.0
-                )
-                hazard_evals.append(h_pl)
-            if df_ribs is not None:
-                h_rib = df_ribs.evaluate_trajectory_clearance(
-                    trajectory=traj,
-                    hazard_name="rib_bone",
-                    uncertainty_geometry=0.5,
-                    uncertainty_segmentation=0.5,
-                    uncertainty_position=1.0
-                )
-                hazard_evals.append(h_rib)
+                for df, h_name, u_geom, u_seg, u_pos in hazard_specs
+                if df is not None
+            ]
 
-            # Minimum effective clearance
-            if hazard_evals:
-                min_eff = min(h.effective_clearance_mm for h in hazard_evals)
-            else:
-                min_eff = 50.0
+            # Minimum effective clearance (fail closed to 0.0 when no hazards evaluated)
+            min_eff = min((h.effective_clearance_mm for h in hazard_evals), default=0.0)
 
             # Stone reachability
             reach_info = evaluate_access_stone_reach(
@@ -660,7 +800,9 @@ def run_planning_pipeline(
             )
 
             # Determine confidence tier
-            if pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
+            if missing_hazards and not allow_missing_hazards:
+                conf_tier = "LOW"
+            elif pcs_result.state in (PCSVisibilityState.DIRECTLY_OPACIFIED, PCSVisibilityState.HYDRONEPHROTIC_DISTENDED):
                 conf_tier = "HIGH" if min_eff > 10.0 else "MODERATE"
             else:
                 conf_tier = "MODERATE" if min_eff > 10.0 else "LOW"
@@ -689,9 +831,9 @@ def run_planning_pipeline(
     eval_result = optimize_pcnl_access_candidates(
         candidates=candidates,
         instrument_profile=STANDARD_RIGID_NEPHROSCOPE,
-        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", 0.0),
+        min_clearance_threshold_mm=cfg.get("min_clearance_threshold_mm", DEFAULT_MIN_CLEARANCE_THRESHOLD_MM),
         evidence_valid=quality_gate.passed,
-        anatomy_supported=True,
+        anatomy_supported=anatomy_supported,
         target_identifiable=(len(puncture_zones) > 0),
         uncertainty_exceeded=False
     )
@@ -719,6 +861,7 @@ def run_planning_pipeline(
     logger.info("Running Monte Carlo stochastic perturbation tests...")
     monte_carlo_assessments: Dict[str, List[MonteCarloRiskAssessment]] = {}
     mc_iterations = cfg.get("monte_carlo_samples", 200)
+    base_seed = int(cfg.get("random_seed", 42))
 
     for cand in top_candidates:
         cand_assessments: List[MonteCarloRiskAssessment] = []
@@ -729,7 +872,7 @@ def run_planning_pipeline(
                 distance_field=df_colon,
                 hazard_name="colon",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "colon"),
             )
             cand_assessments.append(mc_col)
         if df_pleura is not None:
@@ -738,10 +881,45 @@ def run_planning_pipeline(
                 distance_field=df_pleura,
                 hazard_name="pleural_recess",
                 num_iterations=mc_iterations,
-                random_seed=42
+                random_seed=derive_mc_seed(base_seed, cand.candidate_id, "pleural_recess"),
             )
             cand_assessments.append(mc_pl)
         monte_carlo_assessments[cand.candidate_id] = cand_assessments
+
+    # Post-Monte Carlo uncertainty gate: exclude survivors exceeding max collision probability
+    max_collision_prob = float(cfg.get("max_collision_probability", DEFAULT_MAX_COLLISION_PROBABILITY))
+    excluded_for_uncertainty: List[Dict[str, Any]] = []
+    if top_candidates:
+        surviving_after_mc: List[CandidateTrajectory] = []
+        for cand in top_candidates:
+            cand_mc = monte_carlo_assessments.get(cand.candidate_id, [])
+            exceeding = [a for a in cand_mc if a.collision_probability > max_collision_prob]
+            if exceeding:
+                worst = max(exceeding, key=lambda a: a.collision_probability)
+                excluded_for_uncertainty.append({
+                    "candidate_id": cand.candidate_id,
+                    "hazard_name": worst.hazard_name,
+                    "collision_probability": float(worst.collision_probability),
+                    "max_collision_probability": max_collision_prob,
+                    "reason": (
+                        f"Monte Carlo collision probability {worst.collision_probability:.4f} for "
+                        f"{worst.hazard_name} exceeds limit {max_collision_prob:.4f}"
+                    ),
+                })
+            else:
+                surviving_after_mc.append(cand)
+
+        if not surviving_after_mc:
+            logger.warning(
+                "Uncertainty gate excluded all %d Pareto survivor(s) (max_collision_probability=%.4f); "
+                "halting with NO_PLAN_UNCERTAINTY_EXCEEDED.",
+                len(top_candidates),
+                max_collision_prob,
+            )
+            plan_exec_status = PlanStatus.NO_PLAN_UNCERTAINTY_EXCEEDED.value
+            top_candidates = []
+        else:
+            top_candidates = surviving_after_mc
 
     # -------------------------------------------------------------
     # Step 9: Virtual Fluoroscopy Projection Simulation
@@ -827,11 +1005,27 @@ def run_planning_pipeline(
     # Step 12: Save Machine-Readable JSON Manifests
     # -------------------------------------------------------------
     logger.info("Saving JSON data packages...")
+    quality_dict = asdict(quality_gate)
+    quality_dict["segmentation_qc"] = {k: asdict(v) for k, v in segmentation_qc_results.items()}
     with open(out_path / "quality.json", "w") as f:
-        json.dump(asdict(quality_gate), f, indent=2)
+        json.dump(quality_dict, f, indent=2)
 
-    with open(out_path / "provenance.json", "w") as f:
-        json.dump(asdict(provenance), f, indent=2)
+    _write_provenance_json(out_path, provenance)
+
+    with open(out_path / "pcs_visibility.json", "w") as f:
+        json.dump(
+            {
+                "state": pcs_result.state.value,
+                "reasons": [pcs_result.clinical_notice],
+                "is_contrast_enhanced": is_contrast,
+                "confidence_score": round(float(pcs_result.confidence_score), 4),
+                "fluid_cavity_volume_mm3": round(float(pcs_result.fluid_cavity_volume_mm3), 2),
+                "mean_internal_hu": round(float(pcs_result.mean_internal_hu), 2),
+                "allows_direct_puncture_lock": bool(pcs_result.allows_direct_puncture_lock),
+            },
+            f,
+            indent=2,
+        )
 
     # Convert stones to serializable list
     stones_data = []
@@ -844,7 +1038,12 @@ def run_planning_pipeline(
             "bounding_box_span_mm": [round(float(s), 2) for s in m.bounding_box_span_mm],
             "tier": m.tier,
             "mean_hu": round(a.mean_hu, 1),
+            "median_hu": round(a.median_hu, 1),
             "peak_hu": round(a.peak_hu, 1),
+            "std_hu": round(a.std_hu, 1),
+            "min_hu": round(a.min_hu, 1),
+            "fraction_low_under_500hu": round(a.fraction_low_under_500hu, 3),
+            "fraction_intermediate_500_1000hu": round(a.fraction_intermediate_500_1000hu, 3),
             "fraction_high_over_1000hu": round(a.fraction_high_over_1000hu, 3),
             "composition_inference": a.composition_inference
         })
@@ -897,6 +1096,17 @@ def run_planning_pipeline(
     with open(out_path / "uncertainty.json", "w") as f:
         json.dump(unc_data, f, indent=2)
 
+    with open(out_path / "uncertainty_exclusions.json", "w") as f:
+        json.dump(
+            {
+                "status": plan_exec_status,
+                "max_collision_probability": max_collision_prob,
+                "excluded_for_uncertainty": excluded_for_uncertainty,
+            },
+            f,
+            indent=2,
+        )
+
     logger.info(f"Pipeline successfully completed for case {case_id} -> {out_path}")
     return PlanningPipelineResult(
         case_id=case_id,
@@ -911,5 +1121,7 @@ def run_planning_pipeline(
         mesh_exports=mesh_exports,
         report_pdf_path=pdf_path,
         output_dir=out_path,
-        status=plan_exec_status
+        status=plan_exec_status,
+        missing_hazards=missing_hazards,
+        excluded_for_uncertainty=excluded_for_uncertainty,
     )

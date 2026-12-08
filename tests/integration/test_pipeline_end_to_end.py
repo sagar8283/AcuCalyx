@@ -42,7 +42,8 @@ def test_end_to_end_pipeline_execution():
         cfg = {
             "coarse_step_mm": 15.0,
             "monte_carlo_samples": 50,
-            "min_stone_voxels": 4
+            "min_stone_voxels": 4,
+            "allow_heuristic_anatomy": True,
         }
         res: PlanningPipelineResult = run_planning_pipeline(
             input_path=input_nii,
