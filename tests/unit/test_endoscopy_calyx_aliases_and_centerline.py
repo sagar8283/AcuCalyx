@@ -2,10 +2,13 @@
 Regression tests for endoscopy calyx alias normalization and mask centerline extraction (T1 PR 8).
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from acucalyx.endoscopy import (
+    StoneAccessClass,
     StoneBurdenUnit,
     WorkingChannelTool,
     build_procedural_collecting_system_graph,
@@ -155,3 +158,56 @@ def test_extract_centerline_from_mask_anisotropic_lps_and_fail_closed():
     center_xy = spatial.voxel_to_physical([10.5, 9.5, 10.0])[:2]
     assert np.mean(cl[:, 0]) == pytest.approx(center_xy[0], abs=2.0)
     assert np.mean(cl[:, 1]) == pytest.approx(center_xy[1], abs=2.5)
+
+
+def test_branched_stone_sub_region_alias_does_not_fallback_to_primary_calyx():
+    """Aliased secondary sub_regions must resolve against normalized calyx_results instead of falling back to primary."""
+    graph = build_procedural_collecting_system_graph("CASE_BRANCH_ALIAS")
+    sheath_tip = graph.nodes["APEX_LP"].position_lps_mm
+    tract_dir = np.array([1.0, 0.0, 0.0])
+
+    report = evaluate_trajectory_reachability(
+        graph=graph,
+        trajectory_id="TRAJ_BRANCH",
+        entered_calyx_id="LP",
+        sheath_tip_lps=sheath_tip,
+        tract_unit_vector=tract_dir,
+        instrument_model_id="BOSTON_SCI_LITHOVUE",
+    )
+    # Guarantee primary LP is reachable and secondary MP is unreachable
+    report.calyx_results["LP"] = replace(
+        report.calyx_results["LP"],
+        is_reachable=True,
+        is_rigid_reachable=True,
+    )
+    report.calyx_results["MP"] = replace(
+        report.calyx_results["MP"],
+        is_reachable=False,
+        is_rigid_reachable=False,
+    )
+
+    branched_stone = StoneBurdenUnit(
+        stone_id="S_BRANCHED",
+        calyx_id="Lower Posterior Calyx",
+        volume_mm3=200.0,
+        max_caliper_mm=14.0,
+        centroid_lps_mm=graph.nodes["APEX_LP"].position_lps_mm,
+        sub_regions=[
+            (graph.nodes["APEX_LP"].position_lps_mm, 80.0, "LOWER_POLE_POSTERIOR"),
+            (graph.nodes["APEX_MP"].position_lps_mm, 120.0, "Middle Posterior Calyx"),
+        ],
+    )
+
+    cov_map = evaluate_geometric_stone_coverage(
+        reachability_report=report,
+        stones=[branched_stone],
+        graph=graph,
+    )
+    assert len(cov_map.stone_items) == 1
+    item = cov_map.stone_items[0]
+    assert item.accessible_volume_mm3 == pytest.approx(80.0, abs=1e-6)
+    assert item.coverage_fraction == pytest.approx(0.4, abs=1e-6)
+    assert item.access_mode == "PARTIAL"
+    assert item.access_class == StoneAccessClass.FLEXIBLY_ACCESSIBLE
+    assert "S_BRANCHED" in cov_map.partially_accessible_stone_ids
+    assert "S_BRANCHED" not in cov_map.fully_accessible_stone_ids

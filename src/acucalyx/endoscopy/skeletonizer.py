@@ -108,6 +108,9 @@ def extract_centerline_from_mask(
     lumen mask using 3D skeletonization and longest geodesic path ordering (with PCA-axis
     projection fallback for disconnected components).
 
+    Note: Double-BFS graph diameter and principal-axis ordering extract a single unbranched
+    trunk path rather than a multi-branch collecting system tree.
+
     Fails closed by returning an empty (0, 3) float array if the mask is None, not 3D,
     has fewer than `min_voxels` foreground voxels, or yields zero skeleton voxels.
     """

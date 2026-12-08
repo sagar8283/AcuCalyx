@@ -150,7 +150,11 @@ def evaluate_geometric_stone_coverage(
                                 min_d = d
                                 sub_cid = cid
 
-                sub_res = reachability_report.calyx_results.get(sub_cid, calyx_res)
+                sub_res = reachability_report.calyx_results.get(sub_cid)
+                if sub_res is None:
+                    sub_res = reachability_report.calyx_results.get(normalize_calyx_id(sub_cid))
+                if sub_res is None:
+                    sub_res = calyx_res
                 if sub_res and sub_res.is_reachable:
                     sub_accessible_vol += sub_v
 
