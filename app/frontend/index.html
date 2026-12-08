@@ -17,7 +17,7 @@
 
 
 </head>
-<body data-active-route="dashboard">
+<body data-active-route="landing">
 
   <div class="app-shell">
     <!-- Clinical Navigation Sidebar -->
@@ -227,6 +227,7 @@
         </div>
 
         <div class="topbar-right" style="margin-left: auto; display: flex; align-items: center; gap: 8px;">
+          <div id="topbar-auth-actions" style="display: flex; align-items: center; gap: 6px;"></div>
           <select id="theme-select" class="theme-select" onchange="applyAppTheme(this.value)" style="width: 78px; padding: 3px 6px; font-size: 10.5px;" title="Switch Theme">
             <option value="hybrid" selected>Clinical</option>
             <option value="light">Light</option>
@@ -238,8 +239,186 @@
       <!-- Multi-Page Views Container -->
       <div class="views-container">
 
+        <!-- VIEW 0: Public Clinical Landing Page -->
+        <section id="view-landing" class="page-view">
+          <header class="landing-nav">
+            <div class="landing-brand">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" stroke="#00d2ff"/>
+                <path d="M12 6v6l4 2" stroke="#00e5a3"/>
+                <circle cx="12" cy="12" r="3" fill="#00d2ff"/>
+              </svg>
+              <span>Acu<strong>Calyx</strong>™</span>
+              <span class="landing-env-pill">CDS WORKSTATION v2.1</span>
+            </div>
+            <nav class="landing-nav-links" aria-label="Landing Sections">
+              <a href="#landing-workflow" data-landing-scroll="landing-workflow">Workflow</a>
+              <a href="#landing-capabilities" data-landing-scroll="landing-capabilities">Capabilities</a>
+              <a href="#landing-safety" data-landing-scroll="landing-safety">Safety</a>
+            </nav>
+            <div class="landing-nav-actions">
+              <button type="button" class="btn btn-sm" id="landing-btn-signin">Sign In</button>
+              <button type="button" class="btn btn-sm" id="landing-btn-signup">Sign Up</button>
+              <button type="button" class="btn btn-primary btn-sm" id="landing-btn-launch-demo">Launch Demo</button>
+            </div>
+          </header>
+
+          <div class="landing-content">
+            <section class="landing-hero">
+              <div class="landing-hero-copy">
+                <div class="landing-cds-badge">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span>PREOPERATIVE PLANNING &amp; CLINICAL DECISION SUPPORT ONLY</span>
+                </div>
+                <h1 class="landing-hero-title">Multi-Objective PCNL Access Planning &amp; Virtual Rehearsal</h1>
+                <p class="landing-hero-subtitle">
+                  Evaluate percutaneous renal calyx corridors, quantify organ hazard clearances with Monte Carlo perturbation bounds, and rehearse C-arm Bull's-Eye and ultrasound alignment before entering the OR.
+                </p>
+                <div class="landing-hero-ctas">
+                  <button type="button" class="btn btn-primary landing-cta-primary" id="landing-hero-demo">
+                    Try Demo as a Physician
+                  </button>
+                  <button type="button" class="btn landing-cta-secondary" id="landing-hero-signin">
+                    Sign In
+                  </button>
+                </div>
+              </div>
+
+              <div class="landing-hero-visual" aria-label="3D, DRR Fluoroscopy, and Ultrasound Preview">
+                <div class="landing-preview-card">
+                  <div class="landing-preview-header">
+                    <span>PREOPERATIVE REHEARSAL SUITE</span>
+                    <span class="landing-preview-tag">NON-STERILE DISPLAY</span>
+                  </div>
+                  <div class="landing-preview-grid">
+                    <div class="landing-preview-pane">
+                      <div class="landing-preview-pane-title">3D Calyx Corridor</div>
+                      <svg viewBox="0 0 120 84" class="landing-preview-svg" aria-hidden="true">
+                        <path d="M55 12 C32 14, 24 36, 30 56 C35 72, 56 76, 68 64 C74 56, 66 44, 70 36 C74 28, 78 14, 55 12 Z" fill="rgba(185,28,28,0.28)" stroke="#ef4444" stroke-width="1.5"/>
+                        <circle cx="48" cy="54" r="6" fill="#fef08a" opacity="0.9"/>
+                        <line x1="16" y1="68" x2="48" y2="54" stroke="#00e5a3" stroke-width="2.5" stroke-dasharray="3 2"/>
+                        <circle cx="16" cy="68" r="4" fill="none" stroke="#00d2ff" stroke-width="1.5"/>
+                      </svg>
+                      <div class="landing-preview-caption">Pareto tract &amp; 30 Fr safety sheath</div>
+                    </div>
+                    <div class="landing-preview-pane">
+                      <div class="landing-preview-pane-title">Virtual DRR Bull's-Eye</div>
+                      <svg viewBox="0 0 120 84" class="landing-preview-svg" aria-hidden="true">
+                        <rect x="8" y="8" width="104" height="68" rx="4" fill="#060911" stroke="#334155"/>
+                        <circle cx="60" cy="42" r="22" fill="none" stroke="#38bdf8" stroke-width="1" stroke-dasharray="3 3"/>
+                        <circle cx="60" cy="42" r="10" fill="none" stroke="#00e5a3" stroke-width="1.5"/>
+                        <circle cx="60" cy="42" r="3" fill="#00e5a3"/>
+                        <line x1="30" y1="42" x2="90" y2="42" stroke="#475569" stroke-width="0.8"/>
+                        <line x1="60" y1="14" x2="60" y2="70" stroke="#475569" stroke-width="0.8"/>
+                      </svg>
+                      <div class="landing-preview-caption">Coaxial gantry presets &amp; readback</div>
+                    </div>
+                    <div class="landing-preview-pane landing-preview-pane-wide">
+                      <div class="landing-preview-pane-title">Simulated B-Mode Ultrasound &amp; MPR Cross-Check</div>
+                      <div class="landing-preview-pills">
+                        <span>Axial / Coronal / Sagittal MPR</span>
+                        <span>Acoustic Window Check</span>
+                        <span>Flexible Reachability (M15)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="landing-workflow" class="landing-band">
+              <div class="landing-band-header">
+                <h2>3-Step Clinical Decision Support Workflow</h2>
+                <p>Structured preoperative evaluation with fail-closed quality and laterality gates.</p>
+              </div>
+              <div class="landing-steps-grid">
+                <div class="landing-step-card">
+                  <div class="landing-step-num">01</div>
+                  <h3>Ingest &amp; Validate CT</h3>
+                  <p>Upload anonymized DICOM ZIP or NIfTI volumes. Automated PHI guard and CTU slice-spacing quality gates verify geometry before segmentation.</p>
+                </div>
+                <div class="landing-step-card">
+                  <div class="landing-step-num">02</div>
+                  <h3>Multi-Objective Pareto Planning</h3>
+                  <p>Rank candidate tracts across working depth, pleural/colon/vascular clearance, rigid vs. flexible stone reach, and Monte Carlo margin uncertainty.</p>
+                </div>
+                <div class="landing-step-card">
+                  <div class="landing-step-num">03</div>
+                  <h3>3D Rehearsal &amp; OR Timeout Card</h3>
+                  <p>Inspect virtual scalpel cutaways, C-arm Bull's-Eye DRR projections, and print a 1-page preoperative timeout summary with SHA-256 provenance.</p>
+                </div>
+              </div>
+            </section>
+
+            <section id="landing-capabilities" class="landing-band">
+              <div class="landing-band-header">
+                <h2>Interactive Multi-Tenant Physician Vaults (Sandbox)</h2>
+                <p>Each physician account maintains strict HIPAA § 164.502 case isolation. Launch a demo profile to explore isolated surgical vaults.</p>
+              </div>
+              <div class="landing-doctors-grid">
+                <div class="landing-doctor-card">
+                  <div class="landing-doc-top">
+                    <div class="landing-doc-avatar" style="background: #0284c7;">EC</div>
+                    <div>
+                      <div class="landing-doc-name">Dr. Elena Chen, MD, FACS</div>
+                      <div class="landing-doc-title">Chief of Endourology &amp; MIS</div>
+                    </div>
+                    <span class="state-badge state-ready">CHIEF_SURGEON</span>
+                  </div>
+                  <p class="landing-doc-scope">Institutional oversight access, Pareto workbench, and differential-privacy FL coordinator audit.</p>
+                  <button type="button" class="btn btn-primary btn-sm" data-demo-username="elena.chen">Launch Dr. Chen Vault</button>
+                </div>
+
+                <div class="landing-doctor-card">
+                  <div class="landing-doc-top">
+                    <div class="landing-doc-avatar" style="background: #047857;">MR</div>
+                    <div>
+                      <div class="landing-doc-name">Dr. Marcus Ramirez, MD</div>
+                      <div class="landing-doc-title">Attending Interventional Urologist</div>
+                    </div>
+                    <span class="state-badge">ATTENDING</span>
+                  </div>
+                  <p class="landing-doc-scope">Isolated attending patient vault with full preoperative rehearsal, fluoroscopy transfer card, and sign-off.</p>
+                  <button type="button" class="btn btn-primary btn-sm" data-demo-username="marcus.ramirez">Launch Dr. Ramirez Vault</button>
+                </div>
+
+                <div class="landing-doctor-card">
+                  <div class="landing-doc-top">
+                    <div class="landing-doc-avatar" style="background: #7c3aed;">SJ</div>
+                    <div>
+                      <div class="landing-doc-name">Dr. Sarah Jenkins, MD</div>
+                      <div class="landing-doc-title">Endourology &amp; Robotics Fellow</div>
+                    </div>
+                    <span class="state-badge">FELLOW</span>
+                  </div>
+                  <p class="landing-doc-scope">Scoped fellowship rehearsal partition for endoscopic calyx reachability and phantom calibration cases.</p>
+                  <button type="button" class="btn btn-primary btn-sm" data-demo-username="sarah.jenkins">Launch Dr. Jenkins Vault</button>
+                </div>
+              </div>
+            </section>
+
+            <section id="landing-safety" class="landing-band">
+              <div class="landing-band-header">
+                <h2>IEC 62366-1 Safety Interlocks (U1–U5)</h2>
+                <p>Built-in procedural safeguards designed to prevent laterality, frame, and depth-perception errors.</p>
+              </div>
+              <div class="landing-interlocks-grid">
+                <div class="landing-interlock-item"><strong>U1 • Laterality Gate</strong><span>Two-step attending verification against splenic/hepatic CT landmarks.</span></div>
+                <div class="landing-interlock-item"><strong>U2 • Operative Pose Transform</strong><span>Explicit HFS CT to Prone / Flank / Supine Valdivia coordinate confirmation.</span></div>
+                <div class="landing-interlock-item"><strong>U3 • Hazard &amp; Uncertainty</strong><span>Continuous colon, pleural, and vascular margins with Monte Carlo bounds.</span></div>
+                <div class="landing-interlock-item"><strong>U4 • C-Arm Readback Card</strong><span>4-step closed-loop technologist script with gantry transposition detection.</span></div>
+                <div class="landing-interlock-item"><strong>U5 • Depth Boundary Alarm</strong><span>Live medial-wall clearance telemetry during simulated needle advancement.</span></div>
+              </div>
+            </section>
+
+            <footer class="landing-footer">
+              <strong>CLINICAL ADVISORY NOTICE:</strong> AcuCalyx™ is a preoperative planning and educational rehearsal tool under FDA Clinical Decision Support boundaries. It is not intended for real-time intraoperative navigation or autonomous surgical guidance.
+            </footer>
+          </div>
+        </section>
+
         <!-- VIEW 1: Clinical Dashboard -->
-        <section id="view-dashboard" class="page-view active">
+        <section id="view-dashboard" class="page-view">
           <div class="section-container" style="background: linear-gradient(135deg, rgba(2, 132, 199, 0.08), rgba(16, 185, 129, 0.04));">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <div>
@@ -1133,6 +1312,34 @@
           </div>
         </section>
 
+        <!-- VIEW 8: Standalone Authentication Route (#/login) -->
+        <section id="view-login" class="page-view">
+          <div class="auth-standalone-shell">
+            <div class="auth-standalone-card">
+              <div class="auth-standalone-header">
+                <a href="#/landing" class="auth-back-link">← Back to AcuCalyx™ Portal</a>
+                <h2>Clinical Staff Access &amp; Private Vault</h2>
+                <p>Sign in with hospital credentials, register a clinician account, or launch a sandbox demo vault.</p>
+              </div>
+              <div id="login-page-slot"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 9: 404 Route Fallback -->
+        <section id="view-not-found" class="page-view">
+          <div class="auth-standalone-shell">
+            <div class="auth-standalone-card" style="text-align: center;">
+              <div style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--accent-amber); margin-bottom: 8px;">404 — ROUTE NOT FOUND</div>
+              <h2 style="font-size: 22px; font-weight: 700; margin-bottom: 8px;">Page Not Found</h2>
+              <p style="color: var(--text-secondary); font-size: 13px; margin-bottom: 18px;">
+                The requested workspace route <code id="not-found-route-label" style="color: var(--accent-cyan);"></code> does not exist.
+              </p>
+              <button type="button" class="btn btn-primary" id="btn-not-found-home">Return to Surgical Dashboard</button>
+            </div>
+          </div>
+        </section>
+
       </div> <!-- /views-container -->
     </main> <!-- /clinical-main -->
   </div> <!-- /app-shell -->
@@ -1151,60 +1358,7 @@
         <button class="btn btn-sm" id="btn-close-login-modal" onclick="window.portalCloseLogin()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
 
-      <div class="modal-body" style="padding: 20px;">
-        <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 16px;">
-          Switch between attending physicians to verify <strong>Strict Patient Data Privacy Isolation</strong>. Each physician's patient records and DICOM scans remain strictly private.
-        </p>
-
-        <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px;">
-          Fast Demo Switcher (Pre-Configured Clinicians)
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px;">
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('elena.chen')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #0284c7; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">EC</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Elena Chen, MD, FACS</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Chief of Endourology & Minimally Invasive Surgery</div>
-            </div>
-            <span class="state-badge state-ready" style="margin-left: auto;">Chief</span>
-          </button>
-
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('marcus.ramirez')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #047857; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">MR</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Marcus Ramirez, MD</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Attending Interventional Urologist</div>
-            </div>
-            <span class="state-badge" style="margin-left: auto; background: rgba(4,120,87,0.15); color: #047857;">Attending</span>
-          </button>
-
-          <button class="btn" style="display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 10px;" onclick="window.portalSwitchDoctor('sarah.jenkins')">
-            <div style="width: 32px; height: 32px; border-radius: 50%; background: #7c3aed; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700;">SJ</div>
-            <div style="text-align: left;">
-              <div style="font-weight: 600; font-size: 13px;">Dr. Sarah Jenkins, MD</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Endourology & Robotics Fellow</div>
-            </div>
-            <span class="state-badge" style="margin-left: auto; background: rgba(124,58,237,0.15); color: #7c3aed;">Fellow</span>
-          </button>
-        </div>
-
-        <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 8px;">
-          Or Sign In with Hospital Credentials
-        </div>
-
-        <form onsubmit="event.preventDefault(); window.portalSwitchDoctor(document.getElementById('login-username').value, document.getElementById('login-password').value);">
-          <div style="margin-bottom: 12px;">
-            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Username or Hospital Email</label>
-            <input type="text" id="login-username" value="" placeholder="e.g. elena.chen" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
-          </div>
-          <div style="margin-bottom: 16px;">
-            <label style="display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px;">Password</label>
-            <input type="password" id="login-password" value="" placeholder="Enter hospital password" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-surface-elevated); color: var(--text-primary); font-size: 12px;">
-          </div>
-          <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Authenticate & Open Private Vault</button>
-        </form>
-      </div>
+      <div class="modal-body" id="auth-modal-slot" style="padding: 20px;"></div>
     </div>
   </div>
 

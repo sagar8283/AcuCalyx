@@ -65,6 +65,11 @@ class ApiService {
       signal: options.signal
     });
     if (!res.ok) {
+      if ((res.status === 401 || res.status === 403) && !endpoint.startsWith('/api/auth/')) {
+        window.dispatchEvent(new CustomEvent('acucalyx:auth-required', {
+          detail: { status: res.status, endpoint, message: `Session authorization required (${res.status}).` }
+        }));
+      }
       throw new Error(`HTTP Error ${res.status}`);
     }
     return res.blob();
@@ -79,6 +84,12 @@ class ApiService {
       } catch (e) {
         // Fallback to status text
         errorMsg = res.statusText || errorMsg;
+      }
+      const reqUrl = res.url || '';
+      if ((res.status === 401 || res.status === 403) && !reqUrl.includes('/api/auth/')) {
+        window.dispatchEvent(new CustomEvent('acucalyx:auth-required', {
+          detail: { status: res.status, url: reqUrl, message: errorMsg }
+        }));
       }
       throw new Error(errorMsg);
     }

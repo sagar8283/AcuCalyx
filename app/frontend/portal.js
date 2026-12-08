@@ -106,7 +106,12 @@
   };
 
   window.portalOpenLogin = function () {
+    const slot = document.getElementById('auth-modal-slot');
     const modal = document.getElementById('modal-doctor-login');
+    if (!slot || slot.children.length === 0) {
+      window.portalNavigateTo('login');
+      return;
+    }
     if (modal) modal.style.display = 'flex';
   };
 
@@ -115,10 +120,14 @@
     if (modal) modal.style.display = 'none';
   };
 
-  window.portalLogout = function () {
+  window.portalLogout = async function () {
+    if (window.__acucalyxAuthService && typeof window.__acucalyxAuthService.logout === 'function') {
+      await window.__acucalyxAuthService.logout({ redirect: true });
+      return;
+    }
     localStorage.removeItem(AUTH_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent('acucalyx:doctor-changed', { detail: null }));
-    window.portalNavigateTo('dashboard');
+    window.portalNavigateTo('landing');
   };
 
   function notifyPortal(message, type = 'info') {

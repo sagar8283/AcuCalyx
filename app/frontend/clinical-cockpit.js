@@ -34,7 +34,21 @@
         } catch (err) {
           console.warn('Auth fetch interceptor warning:', err);
         }
-        return _nativeFetch.call(this, input, init);
+        const fetchPromise = _nativeFetch.call(this, input, init);
+        try {
+          let url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          if (url && (url.startsWith('/api') || url.includes('/api/')) && !url.includes('/api/auth/')) {
+            return fetchPromise.then((res) => {
+              if (res && (res.status === 401 || res.status === 403)) {
+                window.dispatchEvent(new CustomEvent('acucalyx:auth-required', {
+                  detail: { status: res.status, url, message: `Authentication required (${res.status})` }
+                }));
+              }
+              return res;
+            });
+          }
+        } catch (_) {}
+        return fetchPromise;
       };
     }
 
@@ -276,8 +290,14 @@
 
       window.__cockpitWorkflowAttached = true;
 
-      // Load initial cases
-      await loadCasesList();
+      // Load initial cases only when an authenticated session is present
+      try {
+        const authRaw = localStorage.getItem('acucalyx_doctor_auth');
+        const parsed = authRaw ? JSON.parse(authRaw) : null;
+        if (parsed?.token && parsed.token !== 'DEMO_DEFAULT_TOKEN') {
+          await loadCasesList();
+        }
+      } catch (_) {}
     });
 
     async function loadCasesList() {

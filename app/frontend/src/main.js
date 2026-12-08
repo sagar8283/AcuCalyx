@@ -13,6 +13,8 @@ import { SummaryCardModal } from './components/Modals/SummaryCardModal.js';
 import { DoctorLoginModal } from './components/Modals/DoctorLoginModal.js';
 import { showToast } from './components/Toast.js';
 
+import { LandingView } from './views/LandingView.js';
+import { LoginView } from './views/LoginView.js';
 import { DashboardView } from './views/DashboardView.js';
 import { PatientDirectoryView } from './views/PatientDirectoryView.js';
 import { CockpitView } from './views/CockpitView.js';
@@ -54,6 +56,8 @@ class AcuCalyxApplication {
 
     // 3. Initialize Views
     const views = {
+      landing: new LandingView(),
+      login: new LoginView(this.doctorModal),
       dashboard: new DashboardView(),
       cases: new PatientDirectoryView(),
       cockpit: new CockpitView(),
@@ -176,26 +180,70 @@ class AcuCalyxApplication {
       }
     };
 
-    // 7. Load Initial Case List, Auto-Select Active Case, and Start Routing
-    await this.topbar.populateCaseList();
-    const initialCase = document.getElementById('case-select')?.value;
-    if (initialCase) {
-      try {
-        await window.selectCase(initialCase);
-      } catch (e) {
-        console.warn('Initial case selection deferred:', e);
+    // 7. Load Initial Case List only when authenticated, then start routing
+    if (authService.isAuthenticated()) {
+      await this.topbar.populateCaseList();
+      const initialCase = document.getElementById('case-select')?.value;
+      if (initialCase) {
+        try {
+          await window.selectCase(initialCase);
+        } catch (e) {
+          console.warn('Initial case selection deferred:', e);
+        }
       }
     }
     this.router.start();
 
-    // Re-render when doctor identity changes
-    window.addEventListener('acucalyx:doctor-changed', async () => {
-      await this.topbar.populateCaseList();
-      const firstCase = document.getElementById('case-select')?.value;
-      if (firstCase) {
-        await window.selectCase(firstCase);
+    // Handle 401/403 session-expired or unauthorized responses globally (debounced)
+    let lastAuthPromptAt = 0;
+    window.addEventListener('acucalyx:auth-required', (evt) => {
+      const now = Date.now();
+      const status = evt?.detail?.status;
+      if (status === 401 && authService.isAuthenticated()) {
+        authService._clearSession();
+        caseService.resetSession();
       }
-      this.router.handleHashChange();
+      if (now - lastAuthPromptAt < 1500) return;
+      lastAuthPromptAt = now;
+
+      const msg = status === 401
+        ? 'Your session has expired or is unauthenticated. Please sign in to continue.'
+        : 'Access denied for the current account. Please sign in with an authorized clinician account.';
+      showToast(msg, 'warning', 4500);
+      if (typeof window.openAuthExperience === 'function') {
+        window.openAuthExperience('signin');
+      } else {
+        this.router.navigate('login');
+      }
+    });
+
+    // Re-render when doctor identity changes (single authority for post-auth navigation & reset)
+    window.addEventListener('acucalyx:doctor-changed', async () => {
+      if (authService.isAuthenticated()) {
+        await this.topbar.populateCaseList();
+        const firstCase = document.getElementById('case-select')?.value;
+        if (firstCase) {
+          try {
+            await window.selectCase(firstCase);
+          } catch (e) {
+            console.warn('Case selection on login deferred:', e);
+          }
+        }
+        const pendingRoute = this.router.consumePendingRedirect();
+        const currentHash = (window.location.hash || '').replace(/^#\/?/, '').trim();
+        if (pendingRoute) {
+          this.router.navigate(pendingRoute);
+        } else if (!currentHash || currentHash === 'landing' || currentHash === 'login') {
+          this.router.navigate('dashboard');
+        } else {
+          this.router.handleHashChange(true);
+        }
+      } else {
+        caseService.resetSession();
+        const sel = document.getElementById('case-select');
+        if (sel) sel.innerHTML = '<option value="">Sign in to view cases</option>';
+        this.router.navigate('landing');
+      }
     });
 
     console.info('AcuCalyx Clinical Workstation ready.');
