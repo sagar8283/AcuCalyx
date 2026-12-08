@@ -64,10 +64,10 @@ export class ValidationView {
           </div>
         </div>
 
-        <div class="view-panel" style="margin-top: 18px; padding: 18px; background: rgba(10, 15, 26, 0.6); border: 1px solid var(--border-color); border-radius: 8px;">
+        <div class="view-panel" style="margin-top: 18px; padding: 18px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
             <div>
-              <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: #f1f5f9;">Multi-Reader Clinical CT Urography Cohort Evaluation</h3>
+              <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: var(--text-primary);">Multi-Reader Clinical CT Urography Cohort Evaluation</h3>
               <p style="margin: 3px 0 0; font-size: 11px; color: var(--text-secondary);">Rigorous automated comparison against manual expert urologist and radiologist annotations.</p>
             </div>
             <button id="btn-re-evaluate-validation-gate" class="btn btn-sm btn-outline" style="display: flex; align-items: center; gap: 6px;">

@@ -44,10 +44,10 @@ export class UsabilityView {
           </div>
         </div>
 
-        <div class="view-panel" style="margin-top: 18px; padding: 18px; background: rgba(10, 15, 26, 0.6); border: 1px solid var(--border-color); border-radius: 8px;">
+        <div class="view-panel" style="margin-top: 18px; padding: 18px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
             <div>
-              <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: #f1f5f9;">IEC 62366-1 Study Protocol & Comparative Telemetry</h3>
+              <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: var(--text-primary);">IEC 62366-1 Study Protocol & Comparative Telemetry</h3>
               <p style="margin: 3px 0 0; font-size: 11px; color: var(--text-secondary);">Validated human factors test batteries measuring clinical workload, verbal time-outs, and C-Arm fluoroscopy alignment times.</p>
             </div>
             <button class="btn btn-sm btn-primary" onclick="window.openUsabilityStudyModal && window.openUsabilityStudyModal();" style="display: flex; align-items: center; gap: 6px;">

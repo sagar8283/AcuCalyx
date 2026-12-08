@@ -4,8 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AcuCalyx™ — Clinical Decision Support for PCNL</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230284c7' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%230284c7'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css?v=20261002_05">
   
   <!-- Three.js and Loaders -->
@@ -159,7 +158,7 @@
     </aside>
 
     <!-- Splitter: Navigation Sidebar <-> Clinical Main -->
-    <div class="splitter-vertical" id="splitter-app-sidebar" data-pane="clinical-sidebar" data-direction="left" title="Click to toggle Navigation Sidebar | Drag to resize | Double-click to reset">
+    <div class="splitter-vertical" id="splitter-app-sidebar" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize or toggle navigation sidebar" data-pane="clinical-sidebar" data-direction="left" title="Click to toggle Navigation Sidebar | Drag to resize | Double-click to reset">
       <div class="splitter-handle-bar"></div>
       <div class="splitter-toggle-pill" title="Click to toggle Navigation Sidebar">
         <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L2 6L6 10"/></svg>
@@ -780,7 +779,7 @@
     </aside>
 
     <!-- Splitter: Left Sidebar <-> 3D Center Viewport -->
-    <div class="splitter-vertical" id="splitter-cockpit-left" data-pane="sidebar-left" data-direction="left" title="Click to toggle Left Sidebar | Drag to resize | Double-click to reset">
+    <div class="splitter-vertical" id="splitter-cockpit-left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize or toggle acquisition and metrics sidebar" data-pane="sidebar-left" data-direction="left" title="Click to toggle Left Sidebar | Drag to resize | Double-click to reset">
       <div class="splitter-handle-bar"></div>
       <div class="splitter-toggle-pill" title="Click to toggle Acquisition & Metrics Panel">
         <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L2 6L6 10"/></svg>
@@ -803,7 +802,7 @@
       <!-- 3D Viewport (Full Center Stage) -->
       <div id="three-container" class="three-viewport">
         <!-- Floating Camera & Anatomical Tools Toolbar -->
-        <div class="viewport-overlay-tools" style="position: absolute; top: 10px; left: 12px; z-index: 30; display: flex; align-items: center; gap: 6px; background: rgba(10, 15, 26, 0.85); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 5px 8px; box-shadow: 0 6px 25px rgba(0, 0, 0, 0.45); flex-wrap: nowrap;">
+        <div class="viewport-overlay-tools" style="position: absolute; top: 10px; left: 12px; z-index: 30; display: flex; align-items: center; gap: 6px; background: var(--hud-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--hud-border); border-radius: 8px; padding: 5px 8px; box-shadow: var(--hud-shadow); flex-wrap: nowrap;">
           
           <!-- Camera Views Dropdown -->
           <div class="viewport-dropdown" id="dropdown-camera-views">
@@ -869,7 +868,7 @@
         </div>
 
         <!-- Floating Interactive Virtual Scalpel & Bivalve Nephrotomy Panel (Positioned on top-right, draggable, minimizable) -->
-        <div id="slicing-control-bar" class="viewport-slicing-panel" style="display: none; position: absolute; top: 52px; right: 16px; z-index: 25; background: rgba(10, 15, 26, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(236, 72, 153, 0.45); border-radius: 10px; padding: 10px 14px; box-shadow: 0 10px 35px rgba(0, 0, 0, 0.6); flex-direction: column; gap: 8px; font-size: 11px; color: #f1f5f9; width: 440px;">
+        <div id="slicing-control-bar" class="viewport-slicing-panel" style="display: none; position: absolute; top: 52px; right: 16px; z-index: 25; background: var(--hud-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(236, 72, 153, 0.45); border-radius: 10px; padding: 10px 14px; box-shadow: var(--hud-shadow); flex-direction: column; gap: 8px; font-size: 11px; color: var(--hud-text); width: 440px;">
           
           <!-- Row 1: Draggable Header, Active Toggle, Mode Pills, Draw Cut Button, Minimize & Close Buttons -->
           <div id="slicing-panel-header" style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 6px; cursor: move; user-select: none;">
@@ -999,7 +998,7 @@
         <canvas id="scalpel-draw-overlay" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 18; cursor: crosshair;"></canvas>
 
         <!-- Floating HUD Guide Badge for Scalpel Drawing -->
-        <div id="scalpel-hud-guide" style="display: none; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 26; background: rgba(10, 15, 26, 0.94); border: 1.5px solid #00d2ff; border-radius: 20px; padding: 6px 18px; font-size: 11px; font-weight: 700; color: #00d2ff; box-shadow: 0 4px 25px rgba(0, 210, 255, 0.45); pointer-events: none; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);">
+        <div id="scalpel-hud-guide" style="display: none; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 26; background: var(--hud-bg); border: 1.5px solid var(--accent-cyan); border-radius: 20px; padding: 6px 18px; font-size: 11px; font-weight: 700; color: var(--accent-cyan); box-shadow: var(--hud-shadow); pointer-events: none; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);">
           ✏️ Draw cut line across kidney with finger, stylus, or mouse
         </div>
 
@@ -1008,7 +1007,7 @@
         
 
         <!-- Bottom-Left Anatomical Orientation Indicator -->
-        <div style="position: absolute; bottom: 14px; left: 14px; z-index: 20; background: rgba(10, 15, 26, 0.88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 6px 12px; pointer-events: none; font-size: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
+        <div style="position: absolute; bottom: 14px; left: 14px; z-index: 20; background: var(--hud-bg); color: var(--hud-text); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--hud-border); border-radius: 6px; padding: 6px 12px; pointer-events: none; font-size: 10px; box-shadow: var(--hud-shadow);">
           <div style="font-weight: 700; color: var(--accent-cyan); text-align: center; margin-bottom: 2px;">AXIS (LPS)</div>
           <div style="text-align: center; color: #cbd5e1; font-weight: 600;">▲ Superior (Pole)</div>
           <div style="display: flex; gap: 8px; justify-content: center; align-items: center; margin: 2px 0;">
@@ -1026,7 +1025,7 @@
       </div>
 
       <!-- Splitter: 3D Viewport <-> 2D MPR CT Slice Drawer -->
-      <div class="splitter-horizontal" id="splitter-cockpit-mpr" data-pane="mpr-viewport" data-direction="bottom" title="Click to toggle 2D CT Slice | Drag to adjust height | Double-click to reset" style="display: none;">
+      <div class="splitter-horizontal" id="splitter-cockpit-mpr" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize or toggle 2D CT MPR slice panel" data-pane="mpr-viewport" data-direction="bottom" title="Click to toggle 2D CT Slice | Drag to adjust height | Double-click to reset" style="display: none;">
         <div class="splitter-handle-bar"></div>
         <div class="splitter-toggle-pill" title="Click to toggle 2D CT MPR Slice">
           <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6L6 2L10 6"/></svg>
@@ -1065,7 +1064,7 @@
     </main>
 
     <!-- Splitter: 3D Center Viewport <-> Right Sidebar -->
-    <div class="splitter-vertical" id="splitter-cockpit-right" data-pane="sidebar-right" data-direction="right" title="Click to toggle Right Sidebar | Drag to resize | Double-click to reset">
+    <div class="splitter-vertical" id="splitter-cockpit-right" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize or toggle Pareto candidates sidebar" data-pane="sidebar-right" data-direction="right" title="Click to toggle Right Sidebar | Drag to resize | Double-click to reset">
       <div class="splitter-handle-bar"></div>
       <div class="splitter-toggle-pill" title="Click to toggle Pareto Candidates Panel">
         <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2L6 6L2 10"/></svg>
@@ -1110,8 +1109,8 @@
           <button class="tab-btn" id="tab-kf-coronal" style="flex: 1; padding: 4px 2px; font-size: 10px;" onclick="switchKeyframeTab('coronal')">Coronal</button>
           <button class="tab-btn" id="tab-kf-bullseye" style="flex: 1; padding: 4px 2px; font-size: 10px;" onclick="switchKeyframeTab('bullseye')">Bull's-Eye</button>
         </div>
-        <div id="keyframe-img-wrapper" style="background: #0b0e14; border-radius: 6px; border: 1px solid var(--border-color); overflow: hidden; text-align: center; position: relative; min-height: 180px; display: flex; align-items: center; justify-content: center;">
-          <img id="keyframe-preview-img" src="" alt="CT Keyframe Preview" style="width: 100%; height: 180px; object-fit: contain; display: none; background: #0b0e14;" onerror="this.style.display='none'; document.getElementById('keyframe-pending-card').style.display='flex';" onload="this.style.display='block'; document.getElementById('keyframe-pending-card').style.display='none';">
+        <div id="keyframe-img-wrapper" style="background: var(--mpr-bg); border-radius: 6px; border: 1px solid var(--border-color); overflow: hidden; text-align: center; position: relative; min-height: 180px; display: flex; align-items: center; justify-content: center;">
+          <img id="keyframe-preview-img" src="" alt="CT Keyframe Preview" style="width: 100%; height: 180px; object-fit: contain; display: none; background: var(--mpr-bg);" onerror="this.style.display='none'; document.getElementById('keyframe-pending-card').style.display='flex';" onload="this.style.display='block'; document.getElementById('keyframe-pending-card').style.display='none';">
           <div id="keyframe-pending-card" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 14px; color: var(--text-secondary); width: 100%;">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="1.75" style="margin-bottom: 8px; opacity: 0.85;">
               <circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/>
@@ -1421,7 +1420,7 @@
   </div> <!-- /app-shell -->
 
   <!-- Modal: Doctor Login & Multi-Tenant Switcher -->
-  <div id="modal-doctor-login" class="modal-overlay" style="display: none;">
+  <div id="modal-doctor-login" class="modal-overlay" role="dialog" aria-modal="true" style="display: none;">
     <div class="modal-content" style="max-width: 520px; border-radius: 14px;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1431,7 +1430,7 @@
           </svg>
           <span style="font-weight: 700;">Clinical Staff Access & Patient Vault</span>
         </div>
-        <button class="btn btn-sm" id="btn-close-login-modal" onclick="window.portalCloseLogin()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn btn-sm" id="btn-close-login-modal" aria-label="Close login modal" onclick="window.portalCloseLogin()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
 
       <div class="modal-body" id="auth-modal-slot" style="padding: 20px;"></div>
@@ -1439,11 +1438,11 @@
   </div>
 
 <!-- Virtual Fluoroscopy Modal -->
-  <div id="modal-fluoroscopy" class="modal-overlay">
+  <div id="modal-fluoroscopy" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 680px;">
       <div class="modal-header">
         <span>Virtual Fluoroscopy C-Arm Simulation</span>
-        <button class="btn" onclick="document.getElementById('modal-fluoroscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close fluoroscopy modal" onclick="document.getElementById('modal-fluoroscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
@@ -1485,14 +1484,14 @@
   </div>
 
   <!-- Milestone M14.5: Candidate Access Tract Comparison Matrix Modal -->
-  <div id="modal-comparison-matrix" class="modal-overlay" style="display: none; z-index: 1050;">
+  <div id="modal-comparison-matrix" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1050;">
     <div class="modal-content" style="width: 1100px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-size: 15px; font-weight: 700; color: var(--accent-cyan);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Candidate Access Tract Comparison Matrix</span></span>
           <span class="version-pill" style="background: rgba(2, 132, 199, 0.15); color: var(--accent-cyan); font-weight: 600;">WORKBENCH DECISION SUPPORT</span>
         </div>
-        <button class="btn" onclick="document.getElementById('modal-comparison-matrix').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close comparison matrix modal" onclick="document.getElementById('modal-comparison-matrix').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;">
         <!-- Clinical Disclaimer Banner -->
@@ -1529,7 +1528,7 @@
   </div>
 
   <!-- Milestone M14.5: 1-Page Preoperative PCNL Access Planning Summary Card Modal -->
-  <div id="modal-summary-card" class="modal-overlay" style="display: none; z-index: 1060;">
+  <div id="modal-summary-card" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1060;">
     <div class="modal-content" style="width: 920px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1538,7 +1537,7 @@
         </div>
         <div style="display: flex; gap: 8px;">
           <button class="btn btn-success" onclick="printSummaryCard()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> <span>Print / Save PDF</span></button>
-          <button class="btn" onclick="document.getElementById('modal-summary-card').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+          <button class="btn" aria-label="Close summary card modal" onclick="document.getElementById('modal-summary-card').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         </div>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 18px 24px; background: #ffffff; color: #0f172a;" id="summary-card-printable-area">
@@ -1654,11 +1653,11 @@
   </div>
 
   <!-- Dual-Monitor Surgical Rehearsal Modal (Phase 5 / M3 & M4) -->
-  <div id="modal-rehearsal" class="modal-overlay">
+  <div id="modal-rehearsal" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 880px; max-width: 95vw;">
       <div class="modal-header">
         <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg> <span>Dual-Monitor C-Arm & Multimodal Puncture Rehearsal Cockpit (Milestone M14)</span></span>
-        <button class="btn" onclick="document.getElementById('modal-rehearsal').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close rehearsal modal" onclick="document.getElementById('modal-rehearsal').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <!-- Multimodal Rehearsal Mode Switcher -->
@@ -1879,11 +1878,11 @@
   </div>
 
   <!-- Phantom Metrology & CAD Package Modal (Protocol M3.1 & M3.2) -->
-  <div id="modal-phantom" class="modal-overlay">
+  <div id="modal-phantom" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 780px; max-width: 95vw;">
       <div class="modal-header">
         <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg> <span>Anthropomorphic Phantom Metrology & 3D Mold CAD (Phase 5 / M3)</span></span>
-        <button class="btn" onclick="document.getElementById('modal-phantom').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close phantom modal" onclick="document.getElementById('modal-phantom').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
@@ -1987,7 +1986,7 @@
   </div>
 
   <!-- Nephron Functional Unit Micro-3D Inspector Modal -->
-  <div id="modal-nephron-magnifier" class="modal-overlay">
+  <div id="modal-nephron-magnifier" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 920px; max-width: 95vw;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1999,7 +1998,7 @@
             </div>
           </div>
         </div>
-        <button class="btn" onclick="closeNephronMagnifier()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close nephron magnifier modal" onclick="closeNephronMagnifier()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body" style="display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; padding: 16px;">
         <!-- Left: Interactive 3D Canvas -->
@@ -2084,11 +2083,11 @@
   </div>
 
   <!-- Manual Override Modal -->
-  <div id="modal-override" class="modal-overlay">
+  <div id="modal-override" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content">
       <div class="modal-header">
         <span>Clinician Manual Override</span>
-        <button class="btn" onclick="document.getElementById('modal-override').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close manual override modal" onclick="document.getElementById('modal-override').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">
@@ -2115,11 +2114,11 @@
   </div>
 
   <!-- Laterality Verification Gate Modal (Interlock U1 / IEC 62366-1) -->
-  <div id="modal-laterality" class="modal-overlay">
+  <div id="modal-laterality" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 580px;">
       <div class="modal-header">
         <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> <span>Interlock U1: Pre-Puncture Laterality Verification Gate</span></span>
-        <button class="btn" onclick="document.getElementById('modal-laterality').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close laterality verification modal" onclick="document.getElementById('modal-laterality').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid var(--accent-amber); border-radius: 6px; padding: 10px 14px; margin-bottom: 14px;">
@@ -2180,11 +2179,11 @@
   </div>
 
   <!-- C-Arm Technician Communication Card & Verbal Readback Modal (Interlock U4) -->
-  <div id="modal-verbal-protocol" class="modal-overlay">
+  <div id="modal-verbal-protocol" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-content" style="width: 760px; max-width: 95vw;">
       <div class="modal-header">
         <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Interlock U4: C-Arm Technologist Communication Card & Closed-Loop Verbal Readback</span></span>
-        <button class="btn" onclick="document.getElementById('modal-verbal-protocol').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close verbal protocol modal" onclick="document.getElementById('modal-verbal-protocol').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
@@ -2260,14 +2259,14 @@
     </div>
   </div>
   <!-- Preoperative Planning PDF Report Modal (Horizon 1) -->
-  <div id="modal-pdf-report" class="modal-overlay" style="display: none; z-index: 1070;">
+  <div id="modal-pdf-report" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1070;">
     <div class="modal-content" style="width: 950px; max-width: 96vw; height: 90vh; display: flex; flex-direction: column; padding: 16px;">
       <div class="modal-header" style="padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">AcuCalyx™ Preoperative Planning Report (2-Page Auditable PDF)</span>
           <span class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">DECISION SUPPORT ONLY</span>
         </div>
-        <button class="btn" onclick="document.getElementById('modal-pdf-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close PDF report modal" onclick="document.getElementById('modal-pdf-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div style="flex: 1; background: #1e293b; border-radius: 6px; overflow: hidden; margin: 12px 0; border: 1px solid var(--border-color);">
         <iframe id="pdf-report-iframe" src="" style="width: 100%; height: 100%; border: none;"></iframe>
@@ -2290,30 +2289,30 @@
   </div>
 
   <!-- Keyframe Lightbox Modal (Horizon 1) -->
-  <div id="modal-keyframe-lightbox" class="modal-overlay" style="display: none; z-index: 1080;">
+  <div id="modal-keyframe-lightbox" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 1050px; max-width: 96vw; padding: 18px;">
       <div class="modal-header" style="padding-bottom: 10px; border-bottom: 1px solid var(--border-color);">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-weight: 700; font-size: 15px; color: var(--accent-cyan);">CT Needle Corridor & Projection Keyframes</span>
           <span id="lightbox-cand-badge" class="version-pill" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa;">ACTIVE CANDIDATE</span>
         </div>
-        <button class="btn" onclick="document.getElementById('modal-keyframe-lightbox').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close keyframe lightbox modal" onclick="document.getElementById('modal-keyframe-lightbox').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 14px;">
-        <div style="background: #0b0e14; border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
+        <div style="background: var(--mpr-bg); border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
           <div style="font-weight: 700; font-size: 12px; color: #10b981; margin-bottom: 8px;">1. Axial MPR Slice @ Target</div>
           <img id="lightbox-img-axial" src="" style="width: 100%; border-radius: 4px; border: 1px solid #1e293b; background: #000;">
-          <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 8px; line-height: 1.3;">Target reticle (green), corridor ±5mm margin (amber), 20mm scale bar.</div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 8px; line-height: 1.3;">Target reticle (green), corridor ±5mm margin (amber), 20mm scale bar.</div>
         </div>
-        <div style="background: #0b0e14; border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
+        <div style="background: var(--mpr-bg); border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
           <div style="font-weight: 700; font-size: 12px; color: #10b981; margin-bottom: 8px;">2. Coronal MPR Slice @ Calyx Axis</div>
           <img id="lightbox-img-coronal" src="" style="width: 100%; border-radius: 4px; border: 1px solid #1e293b; background: #000;">
-          <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 8px; line-height: 1.3;">Longitudinal calyx axis, cranial-caudal trajectory angle, Superior-Inferior tags.</div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 8px; line-height: 1.3;">Longitudinal calyx axis, cranial-caudal trajectory angle, Superior-Inferior tags.</div>
         </div>
-        <div style="background: #0b0e14; border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
+        <div style="background: var(--mpr-bg); border-radius: 6px; padding: 10px; border: 1px solid var(--border-color); text-align: center;">
           <div style="font-weight: 700; font-size: 12px; color: #38bdf8; margin-bottom: 8px;">3. C-Arm Bull's-Eye View</div>
           <img id="lightbox-img-bullseye" src="" style="width: 100%; border-radius: 4px; border: 1px solid #1e293b; background: #000;">
-          <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 8px; line-height: 1.3;">Coaxial down-the-barrel reticle with calibrated primary/secondary gantry angle presets.</div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 8px; line-height: 1.3;">Coaxial down-the-barrel reticle with calibrated primary/secondary gantry angle presets.</div>
         </div>
       </div>
       <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
@@ -2323,7 +2322,7 @@
   </div>
 
   <!-- Milestone M14.5 / Horizon 2: Formative Usability Pilot Walkthrough Modal -->
-  <div id="modal-usability-study" class="modal-overlay" style="display: none; z-index: 1070;">
+  <div id="modal-usability-study" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1070;">
     <div class="modal-content" style="width: 1180px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -2333,7 +2332,7 @@
         <div style="display: flex; gap: 8px;">
           <button class="btn btn-sm" onclick="openDiscoveryGuideModal()" style="border-color: #6366f1; color: #a5b4fc;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Discovery Guide</span></button>
           <button class="btn btn-sm" onclick="openUsabilityReportModal()" style="border-color: #10b981; color: #6ee7b7;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>Cohort Report</span></button>
-          <button class="btn btn-sm" onclick="closeUsabilityStudyModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+          <button class="btn btn-sm" aria-label="Close usability study modal" onclick="closeUsabilityStudyModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         </div>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;">
@@ -2350,7 +2349,7 @@
           </div>
           <div>
             <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px; font-weight: 600;">Participant ID:</label>
-            <input type="text" id="study-participant-id" class="text-input" value="SURGEON_01" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+            <input type="text" id="study-participant-id" class="text-input" value="SURGEON_01" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
           </div>
           <div>
             <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px; font-weight: 600;">Clinical Role:</label>
@@ -2362,7 +2361,7 @@
           </div>
           <div>
             <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px; font-weight: 600;">Experience (Years):</label>
-            <input type="number" id="study-experience-years" class="text-input" value="10" min="0" max="40" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+            <input type="number" id="study-experience-years" class="text-input" value="10" min="0" max="40" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
           </div>
         </div>
 
@@ -2410,11 +2409,11 @@
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
                 <div>
                   <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">Selected Candidate Tract:</label>
-                  <input type="text" id="study-cand-id" class="text-input" value="CAND_01" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+                  <input type="text" id="study-cand-id" class="text-input" value="CAND_01" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
                 </div>
                 <div>
                   <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">Target Calyx:</label>
-                  <input type="text" id="study-calyx-name" class="text-input" value="POSTERIOR_LOWER" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+                  <input type="text" id="study-calyx-name" class="text-input" value="POSTERIOR_LOWER" style="width: 100%; font-size: 11.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
                 </div>
               </div>
 
@@ -2428,7 +2427,7 @@
                   <span>Clinician applied manual trajectory override</span>
                 </label>
                 <div id="study-override-box" style="display: none; margin-top: 4px;">
-                  <textarea id="study-override-rationale" placeholder="Clinical rationale for override (e.g. avoided anterior calyx due to rotational torque preference)..." style="width: 100%; height: 50px; font-size: 10.5px; padding: 6px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);"></textarea>
+                  <textarea id="study-override-rationale" placeholder="Clinical rationale for override (e.g. avoided anterior calyx due to rotational torque preference)..." style="width: 100%; height: 50px; font-size: 10.5px; padding: 6px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);"></textarea>
                 </div>
               </div>
             </div>
@@ -2541,14 +2540,14 @@
   </div>
 
   <!-- Usability Analytics Report Modal -->
-  <div id="modal-usability-report" class="modal-overlay" style="display: none; z-index: 1080;">
+  <div id="modal-usability-report" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 950px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-size: 15px; font-weight: 700; color: #10b981;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span>IEC 62366-1 Formative Usability Analytics Report</span></span>
           <span id="rep-session-badge" class="version-pill" style="background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 600;">SESSION REPORT</span>
         </div>
-        <button class="btn btn-sm" onclick="document.getElementById('modal-usability-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn btn-sm" aria-label="Close usability report modal" onclick="document.getElementById('modal-usability-report').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;" id="usability-report-content">
         <!-- Injected via renderUsabilityReport() -->
@@ -2561,14 +2560,14 @@
   </div>
 
   <!-- Surgeon Discovery Guide Modal -->
-  <div id="modal-discovery-guide" class="modal-overlay" style="display: none; z-index: 1080;">
+  <div id="modal-discovery-guide" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1080;">
     <div class="modal-content" style="width: 900px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-size: 15px; font-weight: 700; color: #6366f1;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> <span>Milestone M14.5: Surgeon Discovery Interview Protocol</span></span>
           <span class="version-pill" style="background: rgba(99, 102, 241, 0.15); color: #a5b4fc; font-weight: 600;">IEC 62366-1 FORMATIVE</span>
         </div>
-        <button class="btn btn-sm" onclick="document.getElementById('modal-discovery-guide').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn btn-sm" aria-label="Close discovery guide modal" onclick="document.getElementById('modal-discovery-guide').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;" id="discovery-guide-content">
         <!-- Injected via renderDiscoveryGuide() -->
@@ -2583,7 +2582,7 @@
   </div>
 
   <!-- Milestone M15-V / Horizon 3: CT Urography Multi-Reader Consensus & VMTK Benchmark Gate Modal -->
-  <div id="modal-validation-gate" class="modal-overlay" style="display: none; z-index: 1075;">
+  <div id="modal-validation-gate" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1075;">
     <div class="modal-content" style="width: 1200px; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -2595,7 +2594,7 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Run Cohort Benchmark</span>
           </button>
           <button class="btn btn-sm" onclick="downloadValidationReportJson()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span>Export JSON</span></button>
-          <button class="btn btn-sm" onclick="closeValidationGateModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+          <button class="btn btn-sm" aria-label="Close validation gate modal" onclick="closeValidationGateModal()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         </div>
       </div>
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;">
@@ -2618,37 +2617,37 @@
 
         <!-- 4 Metric Scorecards -->
         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px;">
-          <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
             <div style="font-size: 10.5px; color: var(--text-secondary); text-transform: uppercase;">Calyx Sensitivity (≥85%)</div>
-            <div id="gate-calyx-sens" style="font-size: 24px; font-weight: 800; color: #10b981; margin: 4px 0;">--%</div>
-            <div style="font-size: 10px; color: #6ee7b7;">Consensus Target Coverage</div>
+            <div id="gate-calyx-sens" style="font-size: 24px; font-weight: 800; color: var(--accent-teal); margin: 4px 0;">--%</div>
+            <div style="font-size: 10px; color: var(--accent-teal);">Consensus Target Coverage</div>
           </div>
-          <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
             <div style="font-size: 10.5px; color: var(--text-secondary); text-transform: uppercase;">Centerline MAE (≤1.0 mm)</div>
-            <div id="gate-centerline-mae" style="font-size: 24px; font-weight: 800; color: #38bdf8; margin: 4px 0;">-- mm</div>
-            <div style="font-size: 10px; color: #7dd3fc;">Mean Curve Positional Error</div>
+            <div id="gate-centerline-mae" style="font-size: 24px; font-weight: 800; color: var(--accent-cyan); margin: 4px 0;">-- mm</div>
+            <div style="font-size: 10px; color: var(--accent-cyan);">Mean Curve Positional Error</div>
           </div>
-          <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
             <div style="font-size: 10.5px; color: var(--text-secondary); text-transform: uppercase;">Hausdorff H95 (≤2.0 mm)</div>
-            <div id="gate-centerline-h95" style="font-size: 24px; font-weight: 800; color: #a855f7; margin: 4px 0;">-- mm</div>
-            <div style="font-size: 10px; color: #c084fc;">95th Percentile Curve Bound</div>
+            <div id="gate-centerline-h95" style="font-size: 24px; font-weight: 800; color: #8b5cf6; margin: 4px 0;">-- mm</div>
+            <div style="font-size: 10px; color: #8b5cf6;">95th Percentile Curve Bound</div>
           </div>
-          <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
             <div style="font-size: 10.5px; color: var(--text-secondary); text-transform: uppercase;">Opacification Fail-Closed</div>
-            <div id="gate-rejected-cases" style="font-size: 24px; font-weight: 800; color: #f59e0b; margin: 4px 0;">100%</div>
-            <div style="font-size: 10px; color: #fcd34d;">Non-Opacified Gated Closed</div>
+            <div id="gate-rejected-cases" style="font-size: 24px; font-weight: 800; color: var(--accent-amber); margin: 4px 0;">100%</div>
+            <div style="font-size: 10px; color: var(--accent-amber);">Non-Opacified Gated Closed</div>
           </div>
         </div>
 
         <!-- CTU Pilot Cohort Inspection Table -->
-        <div style="background: var(--bg-surface-elevated, #131b2e); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; margin-bottom: 14px;">
+        <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <span style="font-size: 12px; font-weight: 700; color: var(--text-primary);">CT Urography Pilot Cases (3 Clinical Readers per Case)</span>
             <span style="font-size: 10.5px; color: var(--text-secondary);">Disagreement preservation & VMTK benchmark comparison</span>
           </div>
           <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
             <thead>
-              <tr style="background: #0b0e14; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
+              <tr style="background: var(--bg-surface); color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
                 <th style="padding: 6px 8px;">Case ID</th>
                 <th style="padding: 6px 8px;">Opacification Assessment</th>
                 <th style="padding: 6px 8px;">Readers</th>
@@ -2666,7 +2665,7 @@
         </div>
 
         <!-- Selected Case Multi-Reader Landmark & Disagreement Drilldown -->
-        <div id="ctu-drilldown-panel" style="display: none; background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 14px; margin-bottom: 14px;">
+        <div id="ctu-drilldown-panel" style="display: none; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 6px; padding: 14px; margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <span style="font-size: 12px; font-weight: 700; color: var(--accent-cyan);">Detailed Multi-Reader Agreement: <span id="drilldown-case-id">--</span></span>
             <button class="btn btn-sm" onclick="document.getElementById('ctu-drilldown-panel').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> <span>Close Drilldown</span></button>
@@ -2677,7 +2676,7 @@
         </div>
 
         <!-- Ingest Clinical Case Drawer -->
-        <div style="background: var(--bg-surface-elevated, #131b2e); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px;">
+        <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="toggleIngestDrawer()">
             <span style="font-size: 12px; font-weight: 700; color: var(--text-primary);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Ingest De-Identified Clinical CTU Case</span>
             <span id="ingest-drawer-icon" style="font-size: 12px; color: var(--text-secondary);">▼</span>
@@ -2686,11 +2685,11 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px;">
               <div>
                 <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">Case ID:</label>
-                <input type="text" id="ingest-case-id" class="text-input" value="CTU_CLINICAL_05" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+                <input type="text" id="ingest-case-id" class="text-input" value="CTU_CLINICAL_05" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
               </div>
               <div>
                 <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">DICOM Series UID:</label>
-                <input type="text" id="ingest-series-uid" class="text-input" value="1.2.840.113619.2.55.2026.5" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+                <input type="text" id="ingest-series-uid" class="text-input" value="1.2.840.113619.2.55.2026.5" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
               </div>
               <div>
                 <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">Opacification Quality:</label>
@@ -2702,7 +2701,7 @@
               </div>
               <div>
                 <label style="font-size: 10.5px; color: var(--text-secondary); display: block; margin-bottom: 4px;">Scanner Model:</label>
-                <input type="text" id="ingest-scanner" class="text-input" value="Siemens Somatom Force" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: #0b0e14; color: var(--text-primary);">
+                <input type="text" id="ingest-scanner" class="text-input" value="Siemens Somatom Force" style="width: 100%; font-size: 11px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary);">
               </div>
             </div>
             <div style="display: flex; justify-content: flex-end;">
@@ -2719,14 +2718,14 @@
   </div>
 
   <!-- Interlock U2: Surgical Patient Position & Orientation Gate Modal (IEC 62366-1 / ISO 14971) -->
-  <div id="modal-position-confirm" class="modal-overlay" style="display: none; z-index: 1065;">
+  <div id="modal-position-confirm" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1065;">
     <div class="modal-content" style="width: 640px; max-width: 95vw;">
       <div class="modal-header">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 15px; font-weight: 700; color: #a78bfa;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> <span>Interlock U2: Patient Operative Pose & Alignment Gate</span></span>
-          <span class="version-pill" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd;">IEC 62366-1 / TASK C2</span>
+          <span class="version-pill" style="background: rgba(139, 92, 246, 0.2); color: #8b5cf6;">IEC 62366-1 / TASK C2</span>
         </div>
-        <button class="btn" onclick="document.getElementById('modal-position-confirm').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close operative pose modal" onclick="document.getElementById('modal-position-confirm').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
         <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid #8b5cf6; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px;">
@@ -2750,28 +2749,28 @@
         <div style="margin-bottom: 14px;">
           <label style="display: block; font-size: 11px; font-weight: 700; margin-bottom: 6px;">Planned Operative Surgical Pose:</label>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-            <label style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <label style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
               <input type="radio" name="surgical-pose-opt" value="PRONE_STANDARD" checked onchange="updatePoseTransformPreview('PRONE_STANDARD')">
               <div>
                 <strong>Prone Standard</strong>
                 <div style="font-size: 10px; color: var(--text-secondary);">Chest & pelvic bolsters</div>
               </div>
             </label>
-            <label style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <label style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
               <input type="radio" name="surgical-pose-opt" value="PRONE_SPLIT_LEG" onchange="updatePoseTransformPreview('PRONE_SPLIT_LEG')">
               <div>
                 <strong>Prone Split-Leg (ECIRS)</strong>
                 <div style="font-size: 10px; color: var(--text-secondary);">Endoscopic combined access</div>
               </div>
             </label>
-            <label style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <label style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
               <input type="radio" name="surgical-pose-opt" value="FLANK_LATERAL" onchange="updatePoseTransformPreview('FLANK_LATERAL')">
               <div>
                 <strong>Flank Lateral</strong>
                 <div style="font-size: 10px; color: var(--text-secondary);">90° oblique flank position</div>
               </div>
             </label>
-            <label style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <label style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; align-items: center; gap: 8px; cursor: pointer;">
               <input type="radio" name="surgical-pose-opt" value="SUPINE_VALDIVIA" onchange="updatePoseTransformPreview('SUPINE_VALDIVIA')">
               <div>
                 <strong>Supine Valdivia</strong>
@@ -2782,7 +2781,7 @@
         </div>
 
         <!-- SE(3) Transform Mathematical Invariant Card -->
-        <div id="pose-transform-card" style="background: #080c14; border: 1px solid #1e293b; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px;">
+        <div id="pose-transform-card" style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 14px; margin-bottom: 14px;">
           <div style="font-size: 11px; font-weight: 700; color: #a78bfa; margin-bottom: 4px;">SE(3) RIGID TRANSFORMATION MATRIX T(CT → OR)</div>
           <div id="pose-transform-desc" style="font-size: 11px; color: var(--text-secondary); line-height: 1.4; font-family: monospace;">
             CT Supine (HFS) → Prone Operative Setup: Inverts Left-Right (X) and Anterior-Posterior (Y) axes: diag(-1, -1, 1, 1). AcuCalyx automatically applies this rigid transformation to all C-arm gantry projections and needle entry vectors.
@@ -2818,14 +2817,14 @@
   </div>
 
   <!-- Milestone M15: Flexible Endoscopic Reachability & Stone Clearance Cockpit Modal -->
-  <div id="modal-endoscopy" class="modal-overlay" style="display: none; z-index: 1060;">
+  <div id="modal-endoscopy" class="modal-overlay" role="dialog" aria-modal="true" style="display: none; z-index: 1060;">
     <div class="modal-content" style="width: 1100px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
       <div class="modal-header" style="flex-shrink: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span style="font-size: 15px; font-weight: 700; color: #ec4899;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18h8"/><path d="M3 22h18"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/></svg> <span>Flexible Endoscopic Reachability & Stone Clearance (Milestone M15)</span></span>
           <span class="version-pill" style="background: rgba(236, 72, 153, 0.15); color: #f472b6; font-weight: 600;">ACTIVE PCNL SHEATH</span>
         </div>
-        <button class="btn" onclick="document.getElementById('modal-endoscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+        <button class="btn" aria-label="Close endoscopy modal" onclick="document.getElementById('modal-endoscopy').style.display='none'"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
 
       <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 14px 18px;">
@@ -2871,20 +2870,20 @@
         <!-- Tab 1: Calyceal Reachability -->
         <div id="endo-tab-reach" class="endo-tab-content">
           <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px;">
-            <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+            <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
               <div style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;">Collecting System Reachability</div>
-              <div id="endo-kpi-coverage" style="font-size: 24px; font-weight: 800; color: #10b981; margin: 4px 0;">100%</div>
-              <div id="endo-kpi-calyces-count" style="font-size: 10px; color: #6ee7b7;">3 of 3 Calyces Accessible</div>
+              <div id="endo-kpi-coverage" style="font-size: 24px; font-weight: 800; color: var(--accent-teal); margin: 4px 0;">100%</div>
+              <div id="endo-kpi-calyces-count" style="font-size: 10px; color: var(--accent-teal);">3 of 3 Calyces Accessible</div>
             </div>
-            <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+            <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
               <div style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;">Minimum Deflection Margin</div>
-              <div id="endo-kpi-margin" style="font-size: 24px; font-weight: 800; color: #38bdf8; margin: 4px 0;">+42.0°</div>
-              <div style="font-size: 10px; color: #7dd3fc;">Safety clearance over mechanical limit</div>
+              <div id="endo-kpi-margin" style="font-size: 24px; font-weight: 800; color: var(--accent-cyan); margin: 4px 0;">+42.0°</div>
+              <div style="font-size: 10px; color: var(--accent-cyan);">Safety clearance over mechanical limit</div>
             </div>
-            <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; text-align: center;">
+            <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; text-align: center;">
               <div style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;">Secondary Puncture Need</div>
-              <div id="endo-kpi-secondary" style="font-size: 24px; font-weight: 800; color: #10b981; margin: 4px 0;">NOT REQUIRED</div>
-              <div style="font-size: 10px; color: #6ee7b7;">Single tract multi-calyceal clearance</div>
+              <div id="endo-kpi-secondary" style="font-size: 24px; font-weight: 800; color: var(--accent-teal); margin: 4px 0;">NOT REQUIRED</div>
+              <div style="font-size: 10px; color: var(--accent-teal);">Single tract multi-calyceal clearance</div>
             </div>
           </div>
 
@@ -2893,7 +2892,7 @@
             <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px;">Per-Calyx Anatomical Deflection & Accessibility Matrix</div>
             <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
               <thead>
-                <tr style="background: #0b0e14; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
+                <tr style="background: var(--bg-surface); color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
                   <th style="padding: 6px 8px;">Calyx Group</th>
                   <th style="padding: 6px 8px;">Access Mode</th>
                   <th style="padding: 6px 8px;">Infundibulopelvic Angle</th>
@@ -2916,16 +2915,16 @@
 
         <!-- Tab 2: Stone Coverage -->
         <div id="endo-tab-stone" class="endo-tab-content" style="display: none;">
-          <div style="background: #0b0e14; border: 1px solid #1e293b; border-radius: 6px; padding: 14px; margin-bottom: 14px;">
+          <div style="background: var(--bg-surface-elevated); border: 1px solid var(--border-color); border-radius: 6px; padding: 14px; margin-bottom: 14px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
               <span style="font-size: 12px; font-weight: 700; color: #ec4899;">Continuous Geometric Stone Access Coverage (f_geom)</span>
-              <span id="endo-stone-cov-pct" style="font-size: 16px; font-weight: 800; color: #10b981;">100.0%</span>
+              <span id="endo-stone-cov-pct" style="font-size: 16px; font-weight: 800; color: var(--accent-teal);">100.0%</span>
             </div>
-            <div style="background: #1e293b; height: 12px; border-radius: 6px; overflow: hidden; margin-bottom: 8px;">
+            <div style="background: var(--border-color); height: 12px; border-radius: 6px; overflow: hidden; margin-bottom: 8px;">
               <div id="endo-stone-cov-bar" style="background: linear-gradient(90deg, #10b981, #00d2ff); width: 100%; height: 100%;"></div>
             </div>
             <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary);">
-              <span>Accessible Stone Volume: <strong id="endo-accessible-vol" style="color: #10b981;">-- mm³</strong></span>
+              <span>Accessible Stone Volume: <strong id="endo-accessible-vol" style="color: var(--accent-teal);">-- mm³</strong></span>
               <span>Total Calculus Burden: <strong id="endo-total-vol">-- mm³</strong></span>
             </div>
           </div>
@@ -2934,7 +2933,7 @@
             <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 10px;">Calculus Inventory & Endoluminal Clearance Status</div>
             <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
               <thead>
-                <tr style="background: #0b0e14; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
+                <tr style="background: var(--bg-surface); color: var(--text-secondary); border-bottom: 1px solid var(--border-color); text-align: left;">
                   <th style="padding: 6px 8px;">Stone ID</th>
                   <th style="padding: 6px 8px;">Location</th>
                   <th style="padding: 6px 8px;">Volume (mm³)</th>

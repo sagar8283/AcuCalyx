@@ -109,10 +109,59 @@
 
         if (!splitter || !pane) return;
 
+        splitter.setAttribute('role', 'separator');
+        splitter.setAttribute('tabindex', '0');
+        splitter.setAttribute('aria-orientation', cfg.isVertical ? 'vertical' : 'horizontal');
+        if (!splitter.getAttribute('aria-label')) {
+          splitter.setAttribute('aria-label', `Resize or toggle ${cfg.key}`);
+        }
+
         splitter.addEventListener('pointerdown', (e) => this.onPointerDown(e, cfg, pane, splitter));
         splitter.addEventListener('dblclick', (e) => {
           e.stopPropagation();
           this.resetPane(cfg, pane);
+        });
+
+        splitter.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this.toggleSidebar(cfg.key);
+            return;
+          }
+          if (e.key === 'Home' || e.key === '0') {
+            e.preventDefault();
+            this.resetPane(cfg, pane);
+            return;
+          }
+          const step = 20;
+          let delta = 0;
+          if (cfg.isVertical) {
+            if (e.key === 'ArrowRight') delta = cfg.direction === 'left' ? step : -step;
+            else if (e.key === 'ArrowLeft') delta = cfg.direction === 'left' ? -step : step;
+          } else {
+            if (e.key === 'ArrowUp') delta = step;
+            else if (e.key === 'ArrowDown') delta = -step;
+          }
+          if (delta !== 0) {
+            e.preventDefault();
+            if (pane.classList.contains('collapsed')) {
+              this.toggleSidebar(cfg.key, true);
+            }
+            const computed = window.getComputedStyle(pane);
+            const cur = cfg.isVertical ? parseFloat(computed.width) : parseFloat(computed.height);
+            const maxAllowed = cfg.isVertical ? Math.min(cfg.maxDim, window.innerWidth * 0.45) : Math.min(cfg.maxDim, window.innerHeight * 0.65);
+            const next = Math.max(cfg.minDim, Math.min(maxAllowed, (cur || cfg.defaultDim) + delta));
+            if (cfg.isVertical) {
+              pane.style.width = `${next}px`;
+              pane.style.minWidth = `${next}px`;
+              pane.style.maxWidth = `${next}px`;
+            } else {
+              pane.style.height = `${next}px`;
+              pane.style.maxHeight = `${next}px`;
+            }
+            try { localStorage.setItem(cfg.storageKey + '_dim', String(next)); } catch (_) {}
+            this.triggerViewerResize();
+          }
         });
 
         // Wire dedicated center toggle pill if present
