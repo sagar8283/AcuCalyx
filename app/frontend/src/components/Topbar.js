@@ -132,14 +132,20 @@ export class Topbar {
 
   renderDoctorBadge(doctor) {
     const badge = document.getElementById('topbar-doctor-badge');
-    if (badge && doctor) {
-      const color = escapeHtml(doctor.avatar_color || '#00e5a3');
-      const shortName = escapeHtml((doctor.full_name || '').split(',')[0]);
+    if (!badge) return;
+    if (!doctor) {
       badge.innerHTML = `
-        <span class="vault-dot" style="background-color: ${color}"></span>
-        <span class="vault-text"><strong>Vault:</strong> ${shortName}</span>
+        <span class="vault-dot" style="background-color: #94a3b8"></span>
+        <span class="vault-text"><strong>Session:</strong> Guest</span>
       `;
+      return;
     }
+    const color = escapeHtml(doctor.avatar_color || '#00e5a3');
+    const shortName = escapeHtml((doctor.full_name || '').split(',')[0]);
+    badge.innerHTML = `
+      <span class="vault-dot" style="background-color: ${color}"></span>
+      <span class="vault-text"><strong>Vault:</strong> ${shortName}</span>
+    `;
   }
 
   setBreadcrumb(label) {

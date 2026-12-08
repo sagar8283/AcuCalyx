@@ -33,10 +33,19 @@ export class Sidebar {
   }
 
   renderDoctor(doctor) {
-    if (!doctor) return;
     const nameEl = document.getElementById('sidebar-doctor-name');
     const roleEl = document.getElementById('sidebar-doctor-role');
     const avatarEl = document.getElementById('sidebar-doctor-avatar');
+
+    if (!doctor) {
+      if (nameEl) nameEl.textContent = 'Sign In Required';
+      if (roleEl) roleEl.textContent = 'Unauthenticated Session';
+      if (avatarEl) {
+        avatarEl.style.backgroundColor = '#64748b';
+        avatarEl.textContent = '--';
+      }
+      return;
+    }
 
     if (nameEl) nameEl.textContent = doctor.full_name;
     if (roleEl) roleEl.textContent = doctor.title;

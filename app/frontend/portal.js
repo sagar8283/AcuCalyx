@@ -115,10 +115,14 @@
     if (modal) modal.style.display = 'none';
   };
 
-  window.portalLogout = function () {
+  window.portalLogout = async function () {
+    if (window.__acucalyxAuthService && typeof window.__acucalyxAuthService.logout === 'function') {
+      await window.__acucalyxAuthService.logout({ redirect: true });
+      return;
+    }
     localStorage.removeItem(AUTH_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent('acucalyx:doctor-changed', { detail: null }));
-    window.portalNavigateTo('dashboard');
+    window.portalNavigateTo('landing');
   };
 
   function notifyPortal(message, type = 'info') {
