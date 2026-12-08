@@ -82,6 +82,7 @@ class CDPBrowserDriver:
         self.browser_exe = browser_exe
         self.proc: Optional[subprocess.Popen] = None
         self.profile_dir = tempfile.mkdtemp(prefix="acucalyx_e2e_profile_")
+        self._stderr_path: Optional[Path] = None
         self.debug_port = _find_free_port()
         self.ws = None
         self._msg_id = 0
@@ -91,28 +92,41 @@ class CDPBrowserDriver:
         self.dialogs_seen: List[str] = []
 
     async def start(self) -> None:
+        exe_name = Path(self.browser_exe).name.lower()
+        headless_flag = "--headless" if "headless" in exe_name else "--headless=new"
         args = [
             self.browser_exe,
-            "--headless=new",
+            headless_flag,
             "--disable-gpu",
             "--no-sandbox",
             "--disable-dev-shm-usage",
             "--disable-extensions",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-sync",
             "--window-size=1440,900",
             f"--remote-debugging-port={self.debug_port}",
             f"--user-data-dir={self.profile_dir}",
             "about:blank",
         ]
-        self.proc = subprocess.Popen(
-            args,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        err_tmp = tempfile.NamedTemporaryFile(mode="w+", suffix="_chrome_e2e.log", delete=False, encoding="utf-8")
+        self._stderr_path = Path(err_tmp.name)
+        err_tmp.close()
+
+        with open(self._stderr_path, "w", encoding="utf-8") as err_fh:
+            self.proc = subprocess.Popen(
+                args,
+                stdout=subprocess.DEVNULL,
+                stderr=err_fh,
+            )
 
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        deadline = time.time() + 20.0
+        deadline = time.time() + 45.0
         targets = None
         while time.time() < deadline:
+            if self.proc.poll() is not None:
+                break
             try:
                 with opener.open(f"http://127.0.0.1:{self.debug_port}/json", timeout=1.5) as resp:
                     targets = json.loads(resp.read().decode("utf-8"))
@@ -122,7 +136,14 @@ class CDPBrowserDriver:
                 await asyncio.sleep(0.2)
 
         if not targets:
-            raise RuntimeError("Headless browser failed to expose CDP endpoint.")
+            rc = self.proc.poll()
+            stderr_tail = ""
+            if self._stderr_path and self._stderr_path.exists():
+                stderr_tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-3000:]
+            raise RuntimeError(
+                f"Headless browser failed to expose CDP endpoint (exe={self.browser_exe}, rc={rc}).\n"
+                f"Captured stderr:\n{stderr_tail}"
+            )
 
         page_target = next((t for t in targets if t.get("type") == "page"), targets[0])
         ws_url = page_target["webSocketDebuggerUrl"]
@@ -145,6 +166,11 @@ class CDPBrowserDriver:
                 self.proc.wait(timeout=5)
             except Exception:
                 self.proc.kill()
+        if self._stderr_path is not None:
+            try:
+                self._stderr_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         shutil.rmtree(self.profile_dir, ignore_errors=True)
 
     async def send(self, method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
