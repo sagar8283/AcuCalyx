@@ -17,7 +17,7 @@
 
 
 </head>
-<body data-active-route="dashboard">
+<body data-active-route="landing">
 
   <div class="app-shell">
     <!-- Clinical Navigation Sidebar -->
@@ -418,7 +418,7 @@
         </section>
 
         <!-- VIEW 1: Clinical Dashboard -->
-        <section id="view-dashboard" class="page-view active">
+        <section id="view-dashboard" class="page-view">
           <div class="section-container" style="background: linear-gradient(135deg, rgba(2, 132, 199, 0.08), rgba(16, 185, 129, 0.04));">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <div>
@@ -1322,6 +1322,20 @@
                 <p>Sign in with hospital credentials, register a clinician account, or launch a sandbox demo vault.</p>
               </div>
               <div id="login-page-slot"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 9: 404 Route Fallback -->
+        <section id="view-not-found" class="page-view">
+          <div class="auth-standalone-shell">
+            <div class="auth-standalone-card" style="text-align: center;">
+              <div style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--accent-amber); margin-bottom: 8px;">404 — ROUTE NOT FOUND</div>
+              <h2 style="font-size: 22px; font-weight: 700; margin-bottom: 8px;">Page Not Found</h2>
+              <p style="color: var(--text-secondary); font-size: 13px; margin-bottom: 18px;">
+                The requested workspace route <code id="not-found-route-label" style="color: var(--accent-cyan);"></code> does not exist.
+              </p>
+              <button type="button" class="btn btn-primary" id="btn-not-found-home">Return to Surgical Dashboard</button>
             </div>
           </div>
         </section>

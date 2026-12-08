@@ -1,6 +1,12 @@
 /**
  * Client-Side SPA Hash Router Component
+ * Enforces auth route guards, public landing default, and 404 route fallback.
  */
+
+import { authService } from '../services/auth.js';
+import { showToast } from '../components/Toast.js';
+
+const PUBLIC_ROUTES = new Set(['landing', 'login']);
 
 export class Router {
   constructor(routes = {}, topbar = null) {
@@ -13,7 +19,6 @@ export class Router {
   init() {
     window.__acucalyxRouterActive = true;
     window.addEventListener('hashchange', () => this.handleHashChange());
-    // Global navigation helper
     window.portalNavigateTo = (route) => this.navigate(route);
   }
 
@@ -22,25 +27,45 @@ export class Router {
   }
 
   getRouteFromHash() {
-    const raw = window.location.hash.replace('#/', '').replace('#', '');
-    return this.routes[raw] ? raw : 'dashboard';
+    const raw = window.location.hash.replace(/^#\/?/, '').trim();
+    if (!raw) {
+      return { routeName: authService.isAuthenticated() ? 'dashboard' : 'landing', rawPath: '' };
+    }
+    if (this.routes[raw]) {
+      return { routeName: raw, rawPath: raw };
+    }
+    return { routeName: 'not-found', rawPath: raw };
   }
 
-  handleHashChange() {
-    const routeName = this.getRouteFromHash();
+  handleHashChange(force = false) {
+    const { routeName: resolvedRoute, rawPath } = this.getRouteFromHash();
+    let routeName = resolvedRoute;
+
+    // Auth guard: protect clinical routes when unauthenticated
+    if (!PUBLIC_ROUTES.has(routeName) && routeName !== 'not-found' && !authService.isAuthenticated()) {
+      const attemptedRoute = routeName;
+      routeName = 'landing';
+      if (window.location.hash !== '#/landing') {
+        window.location.hash = '#/landing';
+      }
+      if (attemptedRoute !== 'dashboard') {
+        showToast('Please sign in or launch a demo clinician vault to open clinical workspace.', 'info', 4000);
+        if (typeof window.openAuthExperience === 'function') {
+          window.openAuthExperience('signin');
+        }
+      }
+    }
+
     document.body.setAttribute('data-active-route', routeName);
     document.documentElement.setAttribute('data-active-route', routeName);
-    if (this.currentRoute === routeName) return;
+
+    if (!force && this.currentRoute === routeName && routeName !== 'not-found') return;
     this.currentRoute = routeName;
 
     // 1. Update navigation active state in sidebar
     document.querySelectorAll('.sidebar-nav .nav-item').forEach((item) => {
       const target = item.getAttribute('data-view');
-      if (target === routeName) {
-        item.classList.add('active');
-      } else {
-        item.classList.remove('active');
-      }
+      item.classList.toggle('active', target === routeName);
     });
 
     // 2. Switch page view visibility
@@ -52,9 +77,24 @@ export class Router {
       targetEl.classList.add('active');
     }
 
+    // Populate 404 route fallback details safely if unknown route
+    if (routeName === 'not-found') {
+      const pathEl = document.getElementById('not-found-route-label');
+      if (pathEl) {
+        pathEl.textContent = rawPath ? `#/${rawPath}` : '(unknown)';
+      }
+      const backBtn = document.getElementById('btn-not-found-home');
+      if (backBtn) {
+        const homeRoute = authService.isAuthenticated() ? 'dashboard' : 'landing';
+        backBtn.textContent = authService.isAuthenticated() ? 'Return to Surgical Dashboard' : 'Return to Landing Portal';
+        backBtn.onclick = () => this.navigate(homeRoute);
+      }
+    }
+
     // 3. Update breadcrumbs
     const labels = {
       landing: 'AcuCalyx™ Clinical Portal',
+      login: 'Clinical Physician Access',
       dashboard: 'Surgical Control Center',
       cases: 'Private Patient Directory',
       cockpit: '3D Rehearsal Cockpit',
@@ -63,7 +103,7 @@ export class Router {
       usability: 'Human Factors & Cognitive Workload (IEC 62366)',
       validation: 'M15-V CT Urography Validation Gate',
       settings: 'Physician Profile & Privacy Controls',
-      login: 'Clinical Physician Access'
+      'not-found': 'Route Not Found (404)'
     };
     if (this.topbar && labels[routeName]) {
       this.topbar.setBreadcrumb(labels[routeName]);
@@ -77,6 +117,6 @@ export class Router {
   }
 
   start() {
-    this.handleHashChange();
+    this.handleHashChange(true);
   }
 }

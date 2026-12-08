@@ -180,26 +180,65 @@ class AcuCalyxApplication {
       }
     };
 
-    // 7. Load Initial Case List, Auto-Select Active Case, and Start Routing
-    await this.topbar.populateCaseList();
-    const initialCase = document.getElementById('case-select')?.value;
-    if (initialCase) {
-      try {
-        await window.selectCase(initialCase);
-      } catch (e) {
-        console.warn('Initial case selection deferred:', e);
+    // 7. Load Initial Case List only when authenticated, then start routing
+    if (authService.isAuthenticated()) {
+      await this.topbar.populateCaseList();
+      const initialCase = document.getElementById('case-select')?.value;
+      if (initialCase) {
+        try {
+          await window.selectCase(initialCase);
+        } catch (e) {
+          console.warn('Initial case selection deferred:', e);
+        }
       }
     }
     this.router.start();
 
+    // Handle 401/403 session-expired or unauthorized responses globally (debounced)
+    let lastAuthPromptAt = 0;
+    window.addEventListener('acucalyx:auth-required', (evt) => {
+      const now = Date.now();
+      const status = evt?.detail?.status;
+      if (status === 401 && authService.isAuthenticated()) {
+        authService._clearSession();
+      }
+      if (now - lastAuthPromptAt < 1500) return;
+      lastAuthPromptAt = now;
+
+      const msg = status === 401
+        ? 'Your session has expired or is unauthenticated. Please sign in to continue.'
+        : 'Access denied for the current account. Please sign in with an authorized clinician account.';
+      showToast(msg, 'warning', 4500);
+      if (typeof window.openAuthExperience === 'function') {
+        window.openAuthExperience('signin');
+      } else {
+        this.router.navigate('login');
+      }
+    });
+
     // Re-render when doctor identity changes
     window.addEventListener('acucalyx:doctor-changed', async () => {
-      await this.topbar.populateCaseList();
-      const firstCase = document.getElementById('case-select')?.value;
-      if (firstCase) {
-        await window.selectCase(firstCase);
+      if (authService.isAuthenticated()) {
+        await this.topbar.populateCaseList();
+        const firstCase = document.getElementById('case-select')?.value;
+        if (firstCase) {
+          try {
+            await window.selectCase(firstCase);
+          } catch (e) {
+            console.warn('Case selection on login deferred:', e);
+          }
+        }
+        const currentHash = (window.location.hash || '').replace(/^#\/?/, '').trim();
+        if (!currentHash || currentHash === 'landing' || currentHash === 'login') {
+          this.router.navigate('dashboard');
+        } else {
+          this.router.handleHashChange(true);
+        }
+      } else {
+        const sel = document.getElementById('case-select');
+        if (sel) sel.innerHTML = '<option value="">Sign in to view cases</option>';
+        this.router.navigate('landing');
       }
-      this.router.handleHashChange();
     });
 
     console.info('AcuCalyx Clinical Workstation ready.');
