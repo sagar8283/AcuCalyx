@@ -767,7 +767,7 @@ class AcuCalyxViewer3D {
       if (topObj.userData.candidateId) {
         const candId = topObj.userData.candidateId;
         this.setActiveTrajectory(candId);
-        window.dispatchEvent(new CustomEvent('trajectorySelected', { detail: { candidateId: candId } }));
+        window.dispatchEvent(new CustomEvent('acucalyx:trajectory-selected', { detail: { candidateId: candId } }));
       }
     } else {
       const allMeshes = Object.values(this.meshes);
@@ -866,6 +866,28 @@ class AcuCalyxViewer3D {
             targetLookAt = end;
           }
         }
+        break;
+      case 'progression':
+        // Orthogonal 90-degree lateral-to-medial depth progression view along active tract
+        if (this.activeTrajectoryId) {
+          const t = this.trajectories.find((x) => x.candidateId === this.activeTrajectoryId);
+          if (t) {
+            const start = new THREE.Vector3(...t.candidate.entry_point_lps);
+            const end = new THREE.Vector3(...t.candidate.target_point_lps);
+            const dir = new THREE.Vector3().subVectors(end, start).normalize();
+            const perp = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 0, 1));
+            if (perp.lengthSq() < 1e-4) {
+              perp.set(1, 0, 0);
+            } else {
+              perp.normalize();
+            }
+            const mid = start.clone().lerp(end, 0.5);
+            targetPos.copy(mid.clone().add(perp.multiplyScalar(130)));
+            targetLookAt = mid;
+            break;
+          }
+        }
+        targetPos.set(-155.0, 14.0, 50.0);
         break;
       case 'stone':
         this.focusOnStone();

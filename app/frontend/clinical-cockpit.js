@@ -38,6 +38,21 @@
       };
     }
 
+    function escapeHtml(value) {
+      if (typeof window.__acucalyxEscapeHtml === 'function') {
+        return window.__acucalyxEscapeHtml(value);
+      }
+      if (value === null || value === undefined) return '';
+      return String(value).replace(/[&<>"'`]/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+        '`': '&#96;'
+      })[ch]);
+    }
+
     // Global non-blocking Toast notification system (FIX-5)
     window.showToast = window.showToast || function(message, type = 'info', durationMs = 3500) {
       const toast = document.createElement('div');
@@ -146,10 +161,10 @@
         document.getElementById('modal-override').style.display = 'flex';
       });
       document.getElementById('btn-submit-override').addEventListener('click', submitOverride);
-      document.getElementById('btn-open-comparison-matrix')?.addEventListener('click', openComparisonMatrix);
-      document.getElementById('btn-open-comparison-matrix-sidebar')?.addEventListener('click', openComparisonMatrix);
-      document.getElementById('btn-open-summary-card')?.addEventListener('click', openSummaryCard);
-      document.getElementById('btn-open-summary-card-sidebar')?.addEventListener('click', openSummaryCard);
+      document.getElementById('btn-open-comparison-matrix')?.addEventListener('click', () => (window.openComparisonMatrix ? window.openComparisonMatrix() : openComparisonMatrix()));
+      document.getElementById('btn-open-comparison-matrix-sidebar')?.addEventListener('click', () => (window.openComparisonMatrix ? window.openComparisonMatrix() : openComparisonMatrix()));
+      document.getElementById('btn-open-summary-card')?.addEventListener('click', () => (window.openSummaryCard ? window.openSummaryCard() : openSummaryCard()));
+      document.getElementById('btn-open-summary-card-sidebar')?.addEventListener('click', () => (window.openSummaryCard ? window.openSummaryCard() : openSummaryCard()));
 
       // Layer Toggles
       document.getElementById('layer-kidney').addEventListener('change', (e) => viewer3d.setLayerVisibility('kidney', e.target.checked));
@@ -299,7 +314,7 @@
         await loadCasesList();
         selectCase(data.case_id);
       } catch (err) {
-        alert('Demo creation failed: ' + err.message);
+        window.showToast('Demo creation failed: ' + err.message, 'error', 4500);
       } finally {
         btn.textContent = '+ Synthetic Demo';
       }
@@ -418,8 +433,6 @@
       } catch (err) {
         if (typeof window.showToast === 'function') {
           window.showToast('Planning error: ' + err.message, 'error', 4500);
-        } else {
-          alert('Planning error: ' + err.message);
         }
       } finally {
         btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> <span>Run Planning Pipeline</span>';
@@ -567,6 +580,8 @@
 
       if (!nephronViewer) {
         nephronViewer = initNephron3DViewer(container, currentCaseId || 'demo-case-001');
+      } else if (nephronViewer.start) {
+        nephronViewer.start();
       }
 
       // Responsive redraw on initial layout paint
@@ -581,6 +596,9 @@
     function closeNephronMagnifier() {
       const modal = document.getElementById('modal-nephron-magnifier');
       if (modal) modal.style.display = 'none';
+      if (nephronViewer && nephronViewer.stop) {
+        nephronViewer.stop();
+      }
     }
 
     window.openNephronMagnifier = openNephronMagnifier;
@@ -792,15 +810,42 @@
         mountNephronModel(createProceduralNephron());
       }
 
+      let nephronRafId = null;
+      let isNephronAnimating = false;
+      const modalEl = document.getElementById('modal-nephron-magnifier');
+
       function animate() {
-        requestAnimationFrame(animate);
+        if (!isNephronAnimating || (modalEl && modalEl.style.display === 'none')) {
+          isNephronAnimating = false;
+          nephronRafId = null;
+          return;
+        }
+        nephronRafId = requestAnimationFrame(animate);
         pivot.rotation.y += 0.006;
         controls.update();
         renderer.render(scene, camera);
       }
-      animate();
+
+      function startNephronLoop() {
+        if (!isNephronAnimating) {
+          isNephronAnimating = true;
+          animate();
+        }
+      }
+
+      function stopNephronLoop() {
+        isNephronAnimating = false;
+        if (nephronRafId !== null) {
+          cancelAnimationFrame(nephronRafId);
+          nephronRafId = null;
+        }
+      }
+
+      startNephronLoop();
 
       return {
+        start: startNephronLoop,
+        stop: stopNephronLoop,
         resize: () => {
           const w = container.clientWidth || 500;
           const h = container.clientHeight || 440;
@@ -875,9 +920,9 @@
         if (c.uncertainty && c.uncertainty.length > 0) {
           mcHtml = c.uncertainty.map(u => `
             <div class="metric-row">
-              <span>MC Risk (${u.hazard_name}):</span>
+              <span>MC Risk (${escapeHtml(u.hazard_name)}):</span>
               <strong class="metric-val" style="color: ${u.collision_probability > 0.05 ? 'var(--accent-red)' : 'var(--accent-teal)'};">
-                ${(u.collision_probability * 100).toFixed(1)}% [${u.risk_category}]
+                ${(u.collision_probability * 100).toFixed(1)}% [${escapeHtml(u.risk_category)}]
               </strong>
             </div>
           `).join('');
@@ -885,12 +930,12 @@
 
         card.innerHTML = `
           <div class="candidate-header">
-            <span style="font-weight: 700; color: var(--text-primary);">Candidate ${letter} (${c.candidate_id})</span>
+            <span style="font-weight: 700; color: var(--text-primary);">Candidate ${letter} (${escapeHtml(c.candidate_id)})</span>
             <span class="${badgeClass}">${badgeIcon} ${badgeLabel}</span>
           </div>
           <div class="metric-row">
             <span>Target Calyx:</span>
-            <strong>${c.target_calyx}</strong>
+            <strong>${escapeHtml(c.target_calyx)}</strong>
           </div>
           <div class="metric-row">
             <span>Tract Length:</span>
@@ -906,7 +951,7 @@
           </div>
           <div class="metric-row">
             <span>Rib Approach:</span>
-            <strong>${c.access_rib_classification}</strong>
+            <strong>${escapeHtml(c.access_rib_classification)}</strong>
           </div>
           ${mcHtml}
         `;
@@ -930,7 +975,7 @@
 
     async function approveTrajectory() {
       if (!currentCaseId || !selectedCandidateId) {
-        alert('Please select a trajectory first.');
+        window.showToast('Please select a trajectory first.', 'warning');
         return;
       }
       try {
@@ -943,21 +988,29 @@
             clinical_rationale: 'Approved optimal lower pole access.'
           })
         });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
         const data = await res.json();
         updateStateBadge(data.state, false);
-        alert(`Access Trajectory ${selectedCandidateId} approved and auditable signature logged.`);
+        window.showToast(`Access Trajectory ${selectedCandidateId} approved and auditable signature logged.`, 'success', 4000);
       } catch (err) {
-        alert('Approval failed: ' + err.message);
+        window.showToast('Approval failed: ' + err.message, 'error', 4500);
       }
     }
 
     async function openFluoroscopy() {
       if (!currentCaseId || !selectedCandidateId) {
-        alert('Please select a trajectory candidate first.');
+        window.showToast('Please select a trajectory candidate first.', 'warning');
         return;
       }
       try {
         const res = await fetch(`/api/cases/${currentCaseId}/fluoroscopy/${selectedCandidateId}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
         const data = await res.json();
         const views = data.views;
 
@@ -975,7 +1028,7 @@
 
         document.getElementById('modal-fluoroscopy').style.display = 'flex';
       } catch (err) {
-        alert('Could not fetch fluoroscopy data: ' + err.message);
+        window.showToast('Could not fetch fluoroscopy data: ' + err.message, 'error', 4500);
       }
     }
 
@@ -983,7 +1036,7 @@
       const type = document.getElementById('override-type').value;
       const reason = document.getElementById('override-reason').value;
       if (!reason.trim()) {
-        alert('Clinical rationale is required for CDS audit.');
+        window.showToast('Clinical rationale is required for CDS audit.', 'warning');
         return;
       }
       try {
@@ -996,18 +1049,22 @@
             clinician_id: 'Surgeon_Attending_01'
           })
         });
-        const data = await res.json();
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `HTTP ${res.status}`);
+        }
+        await res.json();
         document.getElementById('modal-override').style.display = 'none';
         updateStateBadge('STALE', true);
-        alert('Override recorded. Current plan flagged as STALE per AcuCalyx governance.');
+        window.showToast('Override recorded. Current plan flagged as STALE per AcuCalyx governance.', 'warning', 4500);
       } catch (err) {
-        alert('Override submission failed: ' + err.message);
+        window.showToast('Override submission failed: ' + err.message, 'error', 4500);
       }
     }
 
     function downloadPDF() {
       if (!currentCaseId) {
-        alert('Please select or plan a case first.');
+        window.showToast('Please select or plan a case first.', 'warning');
         return;
       }
       openPdfModal();
@@ -1022,6 +1079,29 @@
         if (btn) btn.classList.toggle('active', t === tab);
       });
       updateKeyframePreview();
+    }
+
+    async function fetchAuthenticatedBlobUrl(url, prevTarget) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (prevTarget && prevTarget._prevBlobUrl) {
+        URL.revokeObjectURL(prevTarget._prevBlobUrl);
+      }
+      const blobUrl = URL.createObjectURL(blob);
+      if (prevTarget) prevTarget._prevBlobUrl = blobUrl;
+      return blobUrl;
+    }
+
+    async function setAuthenticatedMediaSrc(imgEl, url, { onSuccess, onError } = {}) {
+      if (!imgEl) return;
+      try {
+        const blobUrl = await fetchAuthenticatedBlobUrl(url, imgEl);
+        imgEl.src = blobUrl;
+        if (typeof onSuccess === 'function') onSuccess(imgEl, blobUrl);
+      } catch (err) {
+        if (typeof onError === 'function') onError(imgEl, err);
+      }
     }
 
     function updateKeyframePreview() {
@@ -1047,25 +1127,16 @@
       img.style.display = 'none';
       if (pendingCard) pendingCard.style.display = 'flex';
 
-      fetch(`/api/cases/${currentCaseId}/keyframes/${kfName}?t=${t}`)
-        .then(res => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.blob();
-        })
-        .then(blob => {
-          if (img._prevBlobUrl) {
-            URL.revokeObjectURL(img._prevBlobUrl);
-          }
-          const blobUrl = URL.createObjectURL(blob);
-          img._prevBlobUrl = blobUrl;
-          img.src = blobUrl;
+      setAuthenticatedMediaSrc(img, `/api/cases/${currentCaseId}/keyframes/${kfName}?t=${t}`, {
+        onSuccess: () => {
           img.style.display = 'block';
           if (pendingCard) pendingCard.style.display = 'none';
-        })
-        .catch(() => {
+        },
+        onError: () => {
           img.style.display = 'none';
           if (pendingCard) pendingCard.style.display = 'flex';
-        });
+        }
+      });
 
       if (caption) caption.textContent = capText;
 
@@ -1077,31 +1148,47 @@
 
     function openKeyframeLightbox() {
       if (!currentCaseId) {
-        alert('Please load an active planning case first.');
+        window.showToast('Please load an active planning case first.', 'warning');
         return;
       }
       const t = Date.now();
       const badge = document.getElementById('lightbox-cand-badge');
       if (badge) badge.textContent = selectedCandidateId ? `TRACT: ${selectedCandidateId}` : 'ACTIVE CANDIDATE';
-      document.getElementById('lightbox-img-axial').src = `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${t}`;
-      document.getElementById('lightbox-img-coronal').src = `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${t}`;
-      document.getElementById('lightbox-img-bullseye').src = `/api/cases/${currentCaseId}/keyframes/bullseye_keyframe.png?t=${t}`;
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-axial'),
+        `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${t}`
+      );
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-coronal'),
+        `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${t}`
+      );
+      setAuthenticatedMediaSrc(
+        document.getElementById('lightbox-img-bullseye'),
+        `/api/cases/${currentCaseId}/keyframes/bullseye_keyframe.png?t=${t}`
+      );
       document.getElementById('modal-keyframe-lightbox').style.display = 'flex';
     }
 
-    function openPdfModal() {
+    async function openPdfModal() {
       if (!currentCaseId) {
-        alert('Please load or plan a case first.');
+        window.showToast('Please load or plan a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-pdf-report');
       const iframe = document.getElementById('pdf-report-iframe');
       const downloadLink = document.getElementById('pdf-direct-download-btn');
       const url = `/api/cases/${currentCaseId}/report?t=${Date.now()}`;
-      iframe.src = url;
-      downloadLink.href = url;
-      downloadLink.setAttribute('download', `AcuCalyx_${currentCaseId}_Preoperative_Report.pdf`);
-      modal.style.display = 'flex';
+      try {
+        const blobUrl = await fetchAuthenticatedBlobUrl(url, iframe);
+        if (iframe) iframe.src = blobUrl;
+        if (downloadLink) {
+          downloadLink.href = blobUrl;
+          downloadLink.setAttribute('download', `AcuCalyx_${currentCaseId}_Preoperative_Report.pdf`);
+        }
+        if (modal) modal.style.display = 'flex';
+      } catch (err) {
+        window.showToast(`Could not load PDF report: ${err.message}`, 'error', 4500);
+      }
     }
 
     async function loadSelectedScenario(scenarioId) {
@@ -1121,7 +1208,7 @@
         await selectCase(data.case_id);
         updateKeyframePreview();
       } catch (err) {
-        alert('Scenario Loading Error: ' + err.message);
+        window.showToast('Scenario Loading Error: ' + err.message, 'error', 4500);
       } finally {
         document.getElementById('scenario-select').value = '';
       }
@@ -1131,10 +1218,17 @@
       if (!currentCaseId) return;
       try {
         const res = await fetch(`/api/cases/${currentCaseId}/provenance`);
+        if (!res.ok) throw new Error('Provenance record not found.');
         const data = await res.json();
-        alert(`AcuCalyx Cryptographic Provenance Manifest:\n\nCase ID: ${data.case_id}\nSoftware Version: ${data.software_version}\nInput SHA-256: ${data.input_data_sha256}\nConfig SHA-256: ${data.configuration_sha256}\nTimestamp: ${data.analysis_timestamp}`);
+        const shaShort = (data.input_data_sha256 || '').slice(0, 12);
+        const cfgShort = (data.configuration_sha256 || '').slice(0, 12);
+        window.showToast(
+          `Provenance (${data.case_id} v${data.software_version}): Input ${shaShort}... | Config ${cfgShort}...`,
+          'info',
+          6000
+        );
       } catch (err) {
-        alert('Provenance record not found. Run planning first.');
+        window.showToast('Provenance record not found. Run planning first.', 'warning', 4000);
       }
     }
 
@@ -1169,7 +1263,7 @@
           }
           if (card.mandatory_assumption_block) {
             const cleanAssumption = card.mandatory_assumption_block.replace('VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK: ', '');
-            document.getElementById('transfer-assumption-block').innerHTML = `<strong>VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK:</strong> ${cleanAssumption}`;
+            document.getElementById('transfer-assumption-block').innerHTML = `<strong>VIRTUAL PREOPERATIVE PLAN ASSUMPTION BLOCK:</strong> ${escapeHtml(cleanAssumption)}`;
           }
         }
         await loadRehearsalDrrImages();
@@ -1189,24 +1283,34 @@
       const dvFallback = document.getElementById('rehearsal-dv-fallback');
 
       if (beImg) {
-        beImg.src = `/api/cases/${currentCaseId}/drr/${candId}/bullseye?enable_contrast=${contrastChecked}&resolution=256`;
-        beImg.onload = () => {
-          beImg.style.display = 'block';
-          if (beFallback) beFallback.style.background = 'rgba(0,0,0,0.3)';
-        };
-        beImg.onerror = () => {
-          beImg.style.display = 'none';
-        };
+        setAuthenticatedMediaSrc(
+          beImg,
+          `/api/cases/${currentCaseId}/drr/${candId}/bullseye?enable_contrast=${contrastChecked}&resolution=256`,
+          {
+            onSuccess: () => {
+              beImg.style.display = 'block';
+              if (beFallback) beFallback.style.background = 'rgba(0,0,0,0.3)';
+            },
+            onError: () => {
+              beImg.style.display = 'none';
+            }
+          }
+        );
       }
       if (dvImg) {
-        dvImg.src = `/api/cases/${currentCaseId}/drr/${candId}/depth_verification?enable_contrast=${contrastChecked}&resolution=256`;
-        dvImg.onload = () => {
-          dvImg.style.display = 'block';
-          if (dvFallback) dvFallback.style.background = 'rgba(0,0,0,0.3)';
-        };
-        dvImg.onerror = () => {
-          dvImg.style.display = 'none';
-        };
+        setAuthenticatedMediaSrc(
+          dvImg,
+          `/api/cases/${currentCaseId}/drr/${candId}/depth_verification?enable_contrast=${contrastChecked}&resolution=256`,
+          {
+            onSuccess: () => {
+              dvImg.style.display = 'block';
+              if (dvFallback) dvFallback.style.background = 'rgba(0,0,0,0.3)';
+            },
+            onError: () => {
+              dvImg.style.display = 'none';
+            }
+          }
+        );
       }
     }
 
@@ -1334,7 +1438,10 @@
       // 1. Update B-Mode Simulated Ultrasound Image
       const usImg = document.getElementById('rehearsal-us-img');
       if (usImg) {
-        usImg.src = `/api/cases/${currentCaseId}/us/${candId}/simulated-bmode?insertion_depth_mm=${penetrationMm}&probe_id=${probeId}&dynamic_range_db=65.0`;
+        setAuthenticatedMediaSrc(
+          usImg,
+          `/api/cases/${currentCaseId}/us/${candId}/simulated-bmode?insertion_depth_mm=${penetrationMm}&probe_id=${probeId}&dynamic_range_db=65.0`
+        );
       }
 
       // 2. Update Flank Acoustic Window Report
@@ -1395,7 +1502,7 @@
     // Interlock U1: Pre-Puncture Laterality Verification
     function openLateralityModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       document.getElementById('lat-case-id-display').innerText = currentCaseId;
@@ -1408,7 +1515,7 @@
       if (!currentCaseId) return;
       const isTwoStep = document.getElementById('check-twostep-confirm').checked;
       if (!isTwoStep) {
-        alert('Interlock U1 Violation: Explicit Two-Step confirmation signature required.');
+        window.showToast('Interlock U1 Violation: Explicit Two-Step confirmation signature required.', 'error', 4500);
         return;
       }
 
@@ -1434,7 +1541,7 @@
 
         if (!res.ok) {
           const errData = await res.json();
-          alert(`Interlock U1 Rejection:\n\n${errData.detail || 'Laterality verification failed.'}`);
+          window.showToast(`Interlock U1 Rejection: ${errData.detail || 'Laterality verification failed.'}`, 'error', 5000);
           return;
         }
 
@@ -1447,8 +1554,6 @@
         document.getElementById('modal-laterality').style.display = 'none';
         if (typeof window.showToast === 'function') {
           window.showToast(`Interlock U1 Passed: Laterality verified for ${data.confirmed_side} KIDNEY.`, 'success', 3500);
-        } else {
-          // toast already displayed above
         }
         // Auto-transition to Interlock U2 Operative Pose Gate if not yet confirmed
         if (!currentCaseMeta?.surgical_position_confirmation?.is_confirmed) {
@@ -1459,7 +1564,7 @@
           }
         }
       } catch (err) {
-        alert('Laterality check network error: ' + err.message);
+        window.showToast('Laterality check network error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1468,7 +1573,7 @@
     // =========================================================================
     function openPositionConfirmModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       document.getElementById('pos-case-id-display').innerText = currentCaseId;
@@ -1499,7 +1604,7 @@
       if (!currentCaseId) return;
       const isClinicianSigned = document.getElementById('check-pos-twostep').checked;
       if (!isClinicianSigned) {
-        alert('Interlock U2 Violation: Clinician authorization signature checkbox is required.');
+        window.showToast('Interlock U2 Violation: Clinician authorization signature checkbox is required.', 'error', 4500);
         return;
       }
 
@@ -1519,7 +1624,7 @@
 
         if (!res.ok) {
           const errData = await res.json();
-          alert(`Interlock U2 Rejection:\n\n${errData.detail || 'Position confirmation failed.'}`);
+          window.showToast(`Interlock U2 Rejection: ${errData.detail || 'Position confirmation failed.'}`, 'error', 5000);
           return;
         }
 
@@ -1541,7 +1646,7 @@
         document.getElementById('modal-position-confirm').style.display = 'none';
         window.showToast(`Interlock U2 Passed: Position verified as ${selectedPose}`, 'success');
       } catch (err) {
-        alert('Position verification network error: ' + err.message);
+        window.showToast('Position verification network error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1552,7 +1657,7 @@
 
     function openEndoscopyModal() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       const candId = selectedCandidateId || (currentCandidates[0] ? (currentCandidates[0].candidate_id || currentCandidates[0].id) : 'cand-001');
@@ -1649,8 +1754,8 @@
       if (tbody) {
         tbody.innerHTML = calyces.map(c => `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${c.calyx_group} (${c.calyx_id})</td>
-            <td style="padding: 6px 8px;">${c.access_mode}</td>
+            <td style="padding: 6px 8px; font-weight: 700; color: var(--accent-cyan);">${escapeHtml(c.calyx_group)} (${escapeHtml(c.calyx_id)})</td>
+            <td style="padding: 6px 8px;">${escapeHtml(c.access_mode)}</td>
             <td style="padding: 6px 8px;">${c.ipa_deg ? c.ipa_deg.toFixed(1) + '°' : '--'}</td>
             <td style="padding: 6px 8px;">${c.required_deflection_deg.toFixed(1)}°</td>
             <td style="padding: 6px 8px;">${c.max_deflection_deg.toFixed(1)}°</td>
@@ -1684,16 +1789,16 @@
         const stones = data.stones || [];
         tbody.innerHTML = stones.map(s => `
           <tr style="border-bottom: 1px solid var(--border-color);">
-            <td style="padding: 6px 8px; font-family: monospace; font-weight: 600;">${s.stone_id}</td>
-            <td style="padding: 6px 8px; color: var(--accent-cyan); font-weight: 600;">${s.calyx_id}</td>
-            <td style="padding: 6px 8px;">${s.total_volume_mm3}</td>
+            <td style="padding: 6px 8px; font-family: monospace; font-weight: 600;">${escapeHtml(s.stone_id)}</td>
+            <td style="padding: 6px 8px; color: var(--accent-cyan); font-weight: 600;">${escapeHtml(s.calyx_id)}</td>
+            <td style="padding: 6px 8px;">${escapeHtml(s.total_volume_mm3)}</td>
             <td style="padding: 6px 8px; font-weight: 700; color: #10b981;">${(s.coverage_fraction * 100).toFixed(0)}%</td>
             <td style="padding: 6px 8px;">
               <span class="version-pill" style="background: ${s.access_class === 'FULLY_ACCESSIBLE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'}; color: ${s.access_class === 'FULLY_ACCESSIBLE' ? '#10b981' : '#f59e0b'};">
-                ${s.access_class}
+                ${escapeHtml(s.access_class)}
               </span>
             </td>
-            <td style="padding: 6px 8px; color: var(--text-secondary);">${s.access_mode || 'Flexible Laser Lithotripsy'}</td>
+            <td style="padding: 6px 8px; color: var(--text-secondary);">${escapeHtml(s.access_mode || 'Flexible Laser Lithotripsy')}</td>
           </tr>
         `).join('');
       }
@@ -1712,15 +1817,15 @@
         return `
           <div style="background: #0b0e14; border: 1px solid ${isCompatible ? '#10b981' : '#f59e0b'}; border-radius: 6px; padding: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <span style="font-size: 13px; font-weight: 700; color: ${isCompatible ? '#10b981' : '#f59e0b'};">${p.caliber_class} (${p.sheath_french} Fr)</span>
+              <span style="font-size: 13px; font-weight: 700; color: ${isCompatible ? '#10b981' : '#f59e0b'};">${escapeHtml(p.caliber_class)} (${escapeHtml(p.sheath_french)} Fr)</span>
               <span class="version-pill" style="background: ${isCompatible ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)'}; color: ${isCompatible ? '#10b981' : '#f59e0b'};">
-                ${p.infundibular_clearance_status}
+                ${escapeHtml(p.infundibular_clearance_status)}
               </span>
             </div>
-            <div style="font-size: 11px; margin-bottom: 4px;">Sheath Outer Diameter: <strong>${p.sheath_outer_diameter_mm} mm</strong> (Min Feret: ${p.minimum_lumen_feret_required_mm} mm)</div>
-            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 6px;">Lithotripsy: <strong>${p.primary_lithotripsy_modality}</strong> | ${p.evacuation_mechanism}</div>
+            <div style="font-size: 11px; margin-bottom: 4px;">Sheath Outer Diameter: <strong>${escapeHtml(p.sheath_outer_diameter_mm)} mm</strong> (Min Feret: ${escapeHtml(p.minimum_lumen_feret_required_mm)} mm)</div>
+            <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 6px;">Lithotripsy: <strong>${escapeHtml(p.primary_lithotripsy_modality)}</strong> | ${escapeHtml(p.evacuation_mechanism)}</div>
             <div style="font-size: 10.5px; color: #94a3b8; border-top: 1px solid #1e293b; padding-top: 6px; line-height: 1.35;">
-              ${p.relative_operative_tradeoffs}
+              ${escapeHtml(p.relative_operative_tradeoffs)}
             </div>
           </div>
         `;
@@ -1764,14 +1869,14 @@
         container.innerHTML = phantoms.map(p => `
           <div style="background: #0b0e14; border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; margin-top: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-              <strong style="color: var(--accent-cyan); font-size: 12px;">${p.phantom_id}</strong>
-              <span class="version-pill" style="color: #10b981; background: rgba(16, 185, 129, 0.15);">${p.material}</span>
+              <strong style="color: var(--accent-cyan); font-size: 12px;">${escapeHtml(p.phantom_id)}</strong>
+              <span class="version-pill" style="color: #10b981; background: rgba(16, 185, 129, 0.15);">${escapeHtml(p.material)}</span>
             </div>
-            <div style="color: var(--text-secondary); margin-bottom: 6px;">${p.description}</div>
+            <div style="color: var(--text-secondary); margin-bottom: 6px;">${escapeHtml(p.description)}</div>
             <div style="display: flex; gap: 14px; color: var(--text-secondary); font-size: 10.5px;">
-              <span>Refractive Index: <strong style="color: #fff;">${p.refractive_index}</strong></span>
-              <span>Optical Fiducials: <strong style="color: #fff;">${p.fiducials_count}</strong></span>
-              <span>Pelvis Volume: <strong style="color: #fff;">${p.pelvis_volume_mm3} mm³</strong></span>
+              <span>Refractive Index: <strong style="color: #fff;">${escapeHtml(p.refractive_index)}</strong></span>
+              <span>Optical Fiducials: <strong style="color: #fff;">${escapeHtml(p.fiducials_count)}</strong></span>
+              <span>Pelvis Volume: <strong style="color: #fff;">${escapeHtml(p.pelvis_volume_mm3)} mm³</strong></span>
             </div>
           </div>
         `).join('');
@@ -1783,13 +1888,13 @@
     // Interlock U4: C-Arm Technologist Communication Card & Verbal Readback
     async function openVerbalProtocolCard() {
       if (!currentCaseId) {
-        alert('Please load or create an active case first.');
+        window.showToast('Please load or create an active case first.', 'warning');
         return;
       }
       try {
         const res = await fetch(`/api/usability/cases/${currentCaseId}/verbal-card?carm_model=philips_zenition_70`);
         if (!res.ok) {
-          alert('Could not generate verbal communication card.');
+          window.showToast('Could not generate verbal communication card.', 'error', 4000);
           return;
         }
         const card = await res.json();
@@ -1811,7 +1916,7 @@
 
         document.getElementById('modal-verbal-protocol').style.display = 'flex';
       } catch (err) {
-        alert('Error loading verbal protocol card: ' + err.message);
+        window.showToast('Error loading verbal protocol card: ' + err.message, 'error', 4500);
       }
     }
 
@@ -1884,7 +1989,7 @@
 
     async function openComparisonMatrix() {
       if (!currentCaseId) {
-        alert('Please load or select a case first.');
+        window.showToast('Please load or select a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-comparison-matrix');
@@ -1908,7 +2013,7 @@
         loading.innerHTML = `
           <div style="color: var(--accent-red); padding: 24px; text-align: center;">
             <div style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">Comparison Matrix Unavailable</div>
-            <div style="font-size: 12px; color: var(--text-secondary);">${err.message}</div>
+            <div style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(err.message)}</div>
           </div>
         `;
       }
@@ -1946,6 +2051,7 @@
       candidates.forEach((c, idx) => {
         const letter = String.fromCharCode(65 + (idx % 26));
         const isActive = (c.candidate_id === activeId);
+        const safeCid = escapeHtml(c.candidate_id);
         const th = document.createElement('th');
         th.className = `matrix-candidate-col ${isActive ? 'matrix-active-col' : ''}`;
         th.innerHTML = `
@@ -1953,8 +2059,8 @@
             <span style="font-size: 13px; font-weight: 800; color: var(--text-primary);">Candidate ${letter}</span>
             ${isActive ? '<span class="version-pill" style="background: rgba(0, 229, 163, 0.15); color: #00e5a3; font-weight: 700; font-size: 9px;">ACTIVE PLAN</span>' : ''}
           </div>
-          <div style="font-size: 10px; color: var(--text-secondary); font-family: var(--font-mono);">${c.candidate_id}</div>
-          <button class="btn btn-sm ${isActive ? 'btn-success' : 'btn-primary'}" style="width: 100%; margin-top: 6px; font-size: 10px;" onclick="selectTractFromMatrix('${c.candidate_id}')">
+          <div style="font-size: 10px; color: var(--text-secondary); font-family: var(--font-mono);">${safeCid}</div>
+          <button class="btn btn-sm ${isActive ? 'btn-success' : 'btn-primary'}" style="width: 100%; margin-top: 6px; font-size: 10px;" data-cand-id="${safeCid}" onclick="selectTractFromMatrix(this.dataset.candId)">
             ${isActive ? 'Selected' : 'Select This Tract'}
           </button>
         `;
@@ -1982,10 +2088,10 @@
         tbody.appendChild(tr);
       }
 
-      addMatrixRow('Target Calyx', c => `<strong>${c.target_calyx_name}</strong> <span style="font-size: 10px; color: var(--text-secondary);">(${c.target_calyx_id})</span>`);
+      addMatrixRow('Target Calyx', c => `<strong>${escapeHtml(c.target_calyx_name)}</strong> <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.target_calyx_id)})</span>`);
       addMatrixRow('Working Tract Depth', c => formatMetricValue(c.tract_length_mm));
       addMatrixRow('Puncture Angles', c => `Coronal: ${formatMetricValue(c.puncture_angle_coronal_deg)}<br>Sagittal: ${formatMetricValue(c.puncture_angle_sagittal_deg)}`);
-      addMatrixRow('Rib Intercostal Relation', c => `<strong>${c.rib_relation}</strong>`);
+      addMatrixRow('Rib Intercostal Relation', c => `<strong>${escapeHtml(c.rib_relation)}</strong>`);
       addMatrixRow('Pleural Reflection Clearance', c => {
         const val = c.pleural_clearance?.value;
         const color = (val !== null && val < 10) ? 'color: var(--accent-red); font-weight: 700;' : '';
@@ -1997,18 +2103,18 @@
         return `<span style="${color}">${formatMetricValue(c.colon_clearance)}</span>`;
       });
       addMatrixRow('Major Vascular Margin', c => formatMetricValue(c.vascular_clearance));
-      addMatrixRow('Rigid Scope Reach', c => `${formatMetricValue(c.rigid_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${c.rigid_accessible_stone_volume_mm3?.value ?? '--'} mm³)</span>`);
-      addMatrixRow('Flexible Scope Reach', c => `${formatMetricValue(c.flexible_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${c.flexible_accessible_stone_volume_mm3?.value ?? '--'} mm³)</span>`);
+      addMatrixRow('Rigid Scope Reach', c => `${formatMetricValue(c.rigid_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.rigid_accessible_stone_volume_mm3?.value ?? '--')} mm³)</span>`);
+      addMatrixRow('Flexible Scope Reach', c => `${formatMetricValue(c.flexible_accessible_stone_percent)} <span style="font-size: 10px; color: var(--text-secondary);">(${escapeHtml(c.flexible_accessible_stone_volume_mm3?.value ?? '--')} mm³)</span>`);
       addMatrixRow('Inaccessible Volume', c => formatMetricValue(c.inaccessible_stone_volume_mm3));
-      addMatrixRow('Sheath Caliber (EAU)', c => `<div style="font-size: 11px; line-height: 1.35;">${c.caliber_suitability_considerations}</div>`);
-      addMatrixRow('Irrigation Pressure Risk', c => `<div style="font-size: 11px; line-height: 1.35;">${c.irrigation_pressure_risk}</div>`);
+      addMatrixRow('Sheath Caliber (EAU)', c => `<div style="font-size: 11px; line-height: 1.35;">${escapeHtml(c.caliber_suitability_considerations)}</div>`);
+      addMatrixRow('Irrigation Pressure Risk', c => `<div style="font-size: 11px; line-height: 1.35;">${escapeHtml(c.irrigation_pressure_risk)}</div>`);
       addMatrixRow('Uncertainty Flags', c => {
         if (!c.uncertainty_flags || c.uncertainty_flags.length === 0) {
           return '<span style="color: #10b981; font-size: 11px;">No anatomical flags</span>';
         }
-        return c.uncertainty_flags.map(f => `<span class="version-pill" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 9px; display: inline-block; margin-bottom: 2px;">${f}</span>`).join(' ');
+        return c.uncertainty_flags.map(f => `<span class="version-pill" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 9px; display: inline-block; margin-bottom: 2px;">${escapeHtml(f)}</span>`).join(' ');
       });
-      addMatrixRow('Clinical Trade-Off Summary', c => `<div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;">${c.clinical_tradeoff_summary}</div>`);
+      addMatrixRow('Clinical Trade-Off Summary', c => `<div style="font-size: 11px; color: var(--text-secondary); line-height: 1.4;">${escapeHtml(c.clinical_tradeoff_summary)}</div>`);
 
       table.appendChild(tbody);
     }
@@ -2020,7 +2126,7 @@
 
     async function openSummaryCard() {
       if (!currentCaseId) {
-        alert('Please load or select a case first.');
+        window.showToast('Please load or select a case first.', 'warning');
         return;
       }
       const modal = document.getElementById('modal-summary-card');
@@ -2033,16 +2139,21 @@
       document.getElementById('card-modality').textContent = currentCaseMeta?.modality || 'NCCT (Preop CT)';
       document.getElementById('card-date').textContent = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
 
-      // 2. Active Candidate
-      const activeCand = currentCandidates.find(c => c.candidate_id === selectedCandidateId) || currentCandidates[0];
-      if (activeCand) {
-        document.getElementById('card-cand-id').textContent = activeCand.candidate_id;
-        document.getElementById('card-rib-badge').textContent = activeCand.access_rib_classification || 'SUBCOSTAL';
-        document.getElementById('card-target-calyx').textContent = activeCand.target_calyx || activeCand.target_calyx_name || '--';
-        document.getElementById('card-depth').textContent = (activeCand.tract_length_mm ? activeCand.tract_length_mm.toFixed(1) : '--') + ' mm';
-        document.getElementById('card-coronal-angle').textContent = (activeCand.puncture_angle_coronal_deg !== undefined ? activeCand.puncture_angle_coronal_deg.toFixed(1) : (activeCand.carm_primary_angle_deg || '--')) + '°';
-        document.getElementById('card-sagittal-angle').textContent = (activeCand.puncture_angle_sagittal_deg !== undefined ? activeCand.puncture_angle_sagittal_deg.toFixed(1) : (activeCand.carm_secondary_angle_deg || '--')) + '°';
-      }
+      // 2. Active Candidate (safe MetricValue?.value + scalar handling, no fabricated defaults)
+      const activeCand = currentCandidates.find(c => c.candidate_id === selectedCandidateId) || currentCandidates[0] || {};
+      const activeCandId = activeCand.candidate_id || selectedCandidateId || null;
+      document.getElementById('card-cand-id').textContent = activeCandId || 'Not computed';
+      document.getElementById('card-rib-badge').textContent = activeCand.rib_relation || activeCand.access_rib_classification || 'Not computed';
+      document.getElementById('card-target-calyx').textContent = activeCand.target_calyx_name || activeCand.target_calyx || 'Not computed';
+
+      const depthVal = activeCand.tract_length_mm?.value ?? (typeof activeCand.tract_length_mm === 'number' ? activeCand.tract_length_mm : null);
+      document.getElementById('card-depth').textContent = typeof depthVal === 'number' ? `${depthVal.toFixed(1)} mm` : 'Not computed';
+
+      const coronalVal = activeCand.puncture_angle_coronal_deg?.value ?? (typeof activeCand.puncture_angle_coronal_deg === 'number' ? activeCand.puncture_angle_coronal_deg : activeCand.carm_primary_angle_deg);
+      document.getElementById('card-coronal-angle').textContent = typeof coronalVal === 'number' ? `${coronalVal.toFixed(1)}°` : 'Not computed';
+
+      const sagittalVal = activeCand.puncture_angle_sagittal_deg?.value ?? (typeof activeCand.puncture_angle_sagittal_deg === 'number' ? activeCand.puncture_angle_sagittal_deg : activeCand.carm_secondary_angle_deg);
+      document.getElementById('card-sagittal-angle').textContent = typeof sagittalVal === 'number' ? `${sagittalVal.toFixed(1)}°` : 'Not computed';
 
       // 3. Section 2 Table: Evaluated Candidate Tracts Comparison
       const tbody = document.getElementById('card-comparison-tbody');
@@ -2056,14 +2167,15 @@
             const tr = document.createElement('tr');
             const isActive = (c.candidate_id === (matrix.active_candidate_id || selectedCandidateId));
             if (isActive) tr.style.background = '#f0fdf4';
+            const tractLen = c.tract_length_mm?.value ?? (typeof c.tract_length_mm === 'number' ? c.tract_length_mm.toFixed(1) : '--');
             tr.innerHTML = `
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${c.candidate_id} ${isActive ? '⭐' : ''}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.target_calyx_name}</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${c.tract_length_mm?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${c.colon_clearance?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${c.pleural_clearance?.value ?? '--'} mm</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${c.rigid_accessible_stone_percent?.value ?? '--'}%</td>
-              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${c.clinical_tradeoff_summary}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: ${isActive ? '800' : '500'};">${escapeHtml(c.candidate_id)} ${isActive ? '⭐' : ''}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(c.target_calyx_name || c.target_calyx_id || '--')}</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1;">${escapeHtml(tractLen)} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.colon_clearance?.value < 15) ? '#b45309' : '#0f172a'};">${escapeHtml(c.colon_clearance?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; color: ${(c.pleural_clearance?.value < 10) ? '#e11d48' : '#0f172a'};">${escapeHtml(c.pleural_clearance?.value ?? '--')} mm</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-weight: 600;">${escapeHtml(c.rigid_accessible_stone_percent?.value ?? '--')}%</td>
+              <td style="padding: 4px 6px; border: 1px solid #cbd5e1; font-size: 9.5px; color: #475569;">${escapeHtml(c.clinical_tradeoff_summary || '')}</td>
             `;
             tbody.appendChild(tr);
           });
@@ -2072,33 +2184,72 @@
         console.warn('Could not populate summary card matrix table:', err);
       }
 
-      // 4. Section 3: Keyframe CT Previews & Calculus Burden Profile
+      // 4. Section 3: Keyframe CT Previews (authenticated blobs) & Calculus Burden Profile
       const axialImg = document.getElementById('card-axial-img');
       const coronalImg = document.getElementById('card-coronal-img');
       const axialSlice = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.currentSliceIndex : 40;
       const coronalSlice = (typeof mprViewer !== 'undefined' && mprViewer?.maxSlices?.CORONAL) ? Math.floor(mprViewer.maxSlices.CORONAL / 2) : 48;
       const ww = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.windowWidth : 400;
       const wl = (typeof mprViewer !== 'undefined' && mprViewer) ? mprViewer.windowLevel : 40;
-      
+
       const ts = Date.now();
-      axialImg.onerror = () => {
-        axialImg.onerror = null;
-        axialImg.src = `/api/cases/${currentCaseId}/mpr/slice?orientation=AXIAL&slice_index=${axialSlice}&window_width=${ww}&window_level=${wl}`;
-      };
-      coronalImg.onerror = () => {
-        coronalImg.onerror = null;
-        coronalImg.src = `/api/cases/${currentCaseId}/mpr/slice?orientation=CORONAL&slice_index=${coronalSlice}&window_width=${ww}&window_level=${wl}`;
-      };
-      axialImg.src = `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${ts}`;
-      coronalImg.src = `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${ts}`;
+      setAuthenticatedMediaSrc(axialImg, `/api/cases/${currentCaseId}/keyframes/axial_keyframe.png?t=${ts}`, {
+        onError: () => {
+          setAuthenticatedMediaSrc(
+            axialImg,
+            `/api/cases/${currentCaseId}/mpr/slice?orientation=AXIAL&slice_index=${axialSlice}&window_width=${ww}&window_level=${wl}`
+          );
+        }
+      });
+      setAuthenticatedMediaSrc(coronalImg, `/api/cases/${currentCaseId}/keyframes/coronal_keyframe.png?t=${ts}`, {
+        onError: () => {
+          setAuthenticatedMediaSrc(
+            coronalImg,
+            `/api/cases/${currentCaseId}/mpr/slice?orientation=CORONAL&slice_index=${coronalSlice}&window_width=${ww}&window_level=${wl}`
+          );
+        }
+      });
 
-      document.getElementById('card-stone-volume').textContent = document.getElementById('info-stone-vol')?.textContent || '-- mm³';
-      document.getElementById('card-stone-feret').textContent = document.getElementById('info-stone-feret')?.textContent || '-- mm';
-      document.getElementById('card-stone-hu').textContent = document.getElementById('info-stone-hu')?.textContent || '-- HU';
-      document.getElementById('card-guys-grade').textContent = document.getElementById('info-guys-grade')?.textContent || '--';
+      const domVol = document.getElementById('info-stone-vol')?.textContent;
+      const domFeret = document.getElementById('info-stone-feret')?.textContent;
+      const domHu = document.getElementById('info-stone-hu')?.textContent;
+      const domGrade = document.getElementById('info-guys-grade')?.textContent;
 
-      document.getElementById('card-carm-be').textContent = document.getElementById('vp-be-angles')?.textContent || '--';
-      document.getElementById('card-carm-dv').textContent = document.getElementById('vp-dv-angles')?.textContent || '--';
+      document.getElementById('card-stone-volume').textContent = (domVol && domVol !== '-- mm³') ? domVol : 'Not computed';
+      document.getElementById('card-stone-feret').textContent = (domFeret && domFeret !== '-- mm') ? domFeret : 'Not computed';
+      document.getElementById('card-stone-hu').textContent = (domHu && domHu !== '-- HU') ? domHu : 'Not computed';
+      document.getElementById('card-guys-grade').textContent = (domGrade && domGrade !== '--') ? domGrade : 'Not computed';
+
+      const domBe = document.getElementById('vp-be-angles')?.textContent;
+      const domDv = document.getElementById('vp-dv-angles')?.textContent;
+      document.getElementById('card-carm-be').textContent = (domBe && domBe !== '--') ? domBe : 'Not computed';
+      document.getElementById('card-carm-dv').textContent = (domDv && domDv !== '--') ? domDv : 'Not computed';
+
+      fetch(`/api/cases/${currentCaseId}/nephrolithometry`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(neph => {
+          if (neph?.guys_stone_score?.grade) {
+            document.getElementById('card-guys-grade').textContent = `GRADE ${neph.guys_stone_score.grade}`;
+          }
+        })
+        .catch(() => {});
+
+      if (activeCandId) {
+        fetch(`/api/cases/${currentCaseId}/fluoroscopy/${encodeURIComponent(activeCandId)}`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(fluoro => {
+            const views = fluoro?.views;
+            if (!views) return;
+            if (views.BULLS_EYE) {
+              const axis = (views.BULLS_EYE.optical_axis_unit || []).map(v => Number(v).toFixed(2)).join(', ');
+              document.getElementById('card-carm-be').textContent = `Align ${Number(views.BULLS_EYE.alignment_angle_deg).toFixed(1)}° | Axis [${axis}]`;
+            }
+            if (views.PROGRESSION) {
+              document.getElementById('card-carm-dv').textContent = `2D Len ${Number(views.PROGRESSION.projected_needle_length_2d_mm).toFixed(1)} mm (90° Ortho)`;
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     function printSummaryCard() {
@@ -2283,13 +2434,13 @@
           body: JSON.stringify({ session_id: name, investigator_id: 'Lead_Investigator' })
         });
         if (res.ok) {
-          alert(`Created Usability Session: ${name}`);
+          window.showToast(`Created Usability Session: ${name}`, 'success');
           await loadStudySessionsList();
           document.getElementById('study-session-select').value = name;
           onSessionSelectChange(name);
         }
       } catch (err) {
-        alert('Error creating session: ' + err.message);
+        window.showToast('Error creating session: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2341,7 +2492,7 @@
       const condition = document.getElementById('study-condition-select')?.value || 'ACUCALYX_WORKBENCH';
 
       if (!sessionId || !participantId) {
-        alert('Please specify Session ID and Participant ID.');
+        window.showToast('Please specify Session ID and Participant ID.', 'warning');
         return;
       }
 
@@ -2415,7 +2566,7 @@
         document.getElementById('study-trials-count').textContent = data.trials_in_session;
         resetStudyTimer();
       } catch (err) {
-        alert('Error submitting trial: ' + err.message);
+        window.showToast('Error submitting trial: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2424,8 +2575,8 @@
       try {
         const res = await fetch(`/api/usability/sessions/${sessionId}/report`);
         if (!res.ok) {
-          const err = await res.json();
-          alert(`No trials found for session '${sessionId}' yet. Please record at least one trial first.`);
+          await res.json().catch(() => ({}));
+          window.showToast(`No trials found for session '${sessionId}' yet. Please record at least one trial first.`, 'warning', 4500);
           return;
         }
         const rep = await res.json();
@@ -2433,7 +2584,7 @@
         renderUsabilityReport(rep);
         document.getElementById('modal-usability-report').style.display = 'flex';
       } catch (err) {
-        alert('Error loading report: ' + err.message);
+        window.showToast('Error loading report: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2486,7 +2637,7 @@
           <div style="font-size: 12px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">IEC 62366-1 Formative Trial Breakdown</div>
           <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.6;">
             <div><strong>Total Evaluated Trials:</strong> ${rep.total_trials} (Baseline: ${rep.baseline_trial_count}, AcuCalyx: ${rep.acucalyx_trial_count})</div>
-            <div><strong>Investigator:</strong> ${rep.investigator_id}</div>
+            <div><strong>Investigator:</strong> ${escapeHtml(rep.investigator_id)}</div>
             <div><strong>Critical Use Errors Observed:</strong> Baseline: ${rep.critical_errors_observed?.baseline_total ?? 0} | AcuCalyx: ${rep.critical_errors_observed?.acucalyx_total ?? 0}</div>
             <div><strong>Automated Proposal Acceptance:</strong> ${rep.acceptance_metrics?.accepted_count ?? 0} accepted, ${rep.acceptance_metrics?.override_count ?? 0} overrides (${acceptPct}% acceptance)</div>
           </div>
@@ -2516,25 +2667,25 @@
         const guide = await res.json();
         renderDiscoveryGuide(guide);
       } catch (err) {
-        container.innerHTML = `<div style="color: #ef4444; padding: 20px;">Error loading guide: ${err.message}</div>`;
+        container.innerHTML = `<div style="color: #ef4444; padding: 20px;">Error loading guide: ${escapeHtml(err.message)}</div>`;
       }
     }
 
     function renderDiscoveryGuide(guide) {
       const container = document.getElementById('discovery-guide-content');
-      let html = `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">Version: <strong>${guide.version}</strong> • Objective: <strong>${guide.objective}</strong></div>`;
+      let html = `<div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">Version: <strong>${escapeHtml(guide.version)}</strong> • Objective: <strong>${escapeHtml(guide.objective)}</strong></div>`;
       (guide.sections || []).forEach(sec => {
         html += `
           <div style="background: var(--bg-surface-elevated, #131b2e); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; margin-bottom: 12px;">
-            <div style="font-size: 13px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">${sec.title}</div>
-            ${sec.description ? `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${sec.description}</div>` : ''}
+            <div style="font-size: 13px; font-weight: 700; color: #a5b4fc; margin-bottom: 6px;">${escapeHtml(sec.title)}</div>
+            ${sec.description ? `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 8px;">${escapeHtml(sec.description)}</div>` : ''}
         `;
         if (sec.questions) {
           sec.questions.forEach(q => {
             html += `
               <div style="margin-top: 8px; padding-left: 8px; border-left: 2px solid #6366f1;">
-                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${q.text}</div>
-                <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 2px;">Options: ${q.options ? q.options.join(' • ') : 'Open response'}</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: var(--text-primary);">${escapeHtml(q.text)}</div>
+                <div style="font-size: 10.5px; color: var(--text-secondary); margin-top: 2px;">Options: ${q.options ? q.options.map(o => escapeHtml(o)).join(' • ') : 'Open response'}</div>
               </div>
             `;
           });
@@ -2543,8 +2694,8 @@
           sec.dimensions.forEach(d => {
             html += `
               <div style="margin-top: 8px; padding-left: 8px; border-left: 2px solid #10b981;">
-                <div style="font-size: 11.5px; font-weight: 600; color: #38bdf8;">${d.label}</div>
-                <div style="font-size: 10.5px; color: var(--text-secondary);">${d.description}</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #38bdf8;">${escapeHtml(d.label)}</div>
+                <div style="font-size: 10.5px; color: var(--text-secondary);">${escapeHtml(d.description)}</div>
               </div>
             `;
           });
@@ -2651,7 +2802,7 @@
           tbody.appendChild(tr);
         });
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="8" style="color: #ef4444; padding: 14px;">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="color: #ef4444; padding: 14px;">Error: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -2670,7 +2821,7 @@
         
         let readersHtml = '<div style="margin-bottom: 10px;"><strong>Expert Readers:</strong> ';
         (data.readers || []).forEach(r => {
-          readersHtml += `<span class="version-pill" style="margin-right: 6px; font-size: 10px;">${r.reader_id} (${r.experience_years}y exp, conf: ${r.confidence_score})</span>`;
+          readersHtml += `<span class="version-pill" style="margin-right: 6px; font-size: 10px;">${escapeHtml(r.reader_id)} (${escapeHtml(r.experience_years)}y exp, conf: ${escapeHtml(r.confidence_score)})</span>`;
         });
         readersHtml += '</div>';
 
@@ -2691,10 +2842,10 @@
             const isWarn = cMet.is_high_disagreement;
             calyxTable += `
               <tr style="border-bottom: 1px solid #1e293b;">
-                <td style="padding: 4px 6px; font-weight: 600;">${cName}</td>
-                <td style="padding: 4px 6px;">${(cMet.concordance_fraction * 100).toFixed(0)}% (${cMet.num_readers} readers)</td>
-                <td style="padding: 4px 6px; font-family: var(--font-mono);">${cMet.consensus_centroid_lps.join(', ')}</td>
-                <td style="padding: 4px 6px; color: ${isWarn ? '#ef4444' : '#10b981'}; font-weight: 700;">${cMet.dispersion_radius_mm} mm</td>
+                <td style="padding: 4px 6px; font-weight: 600;">${escapeHtml(cName)}</td>
+                <td style="padding: 4px 6px;">${(cMet.concordance_fraction * 100).toFixed(0)}% (${escapeHtml(cMet.num_readers)} readers)</td>
+                <td style="padding: 4px 6px; font-family: var(--font-mono);">${escapeHtml((cMet.consensus_centroid_lps || []).join(', '))}</td>
+                <td style="padding: 4px 6px; color: ${isWarn ? '#ef4444' : '#10b981'}; font-weight: 700;">${escapeHtml(cMet.dispersion_radius_mm)} mm</td>
                 <td style="padding: 4px 6px;">${isWarn ? 'HIGH DISPERSION' : 'CONCORDANT'}</td>
               </tr>
             `;
@@ -2706,14 +2857,14 @@
         if (data.consensus && data.consensus.infundibular_diameters_consensus) {
           infundibulumHtml = '<div style="margin-top: 8px;"><strong>Consensus Infundibulum Calipers:</strong> ';
           for (const [cName, stats] of Object.entries(data.consensus.infundibular_diameters_consensus)) {
-            infundibulumHtml += `<span style="margin-right: 12px; color: #cbd5e1;">${cName}: <strong>${stats.mean_mm} ± ${stats.std_mm} mm</strong></span>`;
+            infundibulumHtml += `<span style="margin-right: 12px; color: #cbd5e1;">${escapeHtml(cName)}: <strong>${escapeHtml(stats.mean_mm)} ± ${escapeHtml(stats.std_mm)} mm</strong></span>`;
           }
           infundibulumHtml += '</div>';
         }
 
         content.innerHTML = readersHtml + calyxTable + infundibulumHtml;
       } catch (err) {
-        content.innerHTML = `<span style="color: #ef4444;">Error inspecting case: ${err.message}</span>`;
+        content.innerHTML = `<span style="color: #ef4444;">Error inspecting case: ${escapeHtml(err.message)}</span>`;
       }
     }
 
@@ -2741,7 +2892,7 @@
         window.showToast(`M15-V Benchmark Completed: ${rep.executive_decision}`, 'success');
         await loadCtuCohort();
       } catch (err) {
-        alert('Benchmark execution error: ' + err.message);
+        window.showToast('Benchmark execution error: ' + err.message, 'error', 4500);
       }
     }
 
@@ -2792,7 +2943,7 @@
       const scanner = document.getElementById('ingest-scanner')?.value.trim();
 
       if (!caseId || !seriesUid) {
-        alert('Please specify Case ID and Series UID.');
+        window.showToast('Please specify Case ID and Series UID.', 'warning');
         return;
       }
 
@@ -2816,7 +2967,7 @@
         await loadCtuCohort();
         toggleIngestDrawer();
       } catch (err) {
-        alert('Ingest error: ' + err.message);
+        window.showToast('Ingest error: ' + err.message, 'error', 4500);
       }
     }
 

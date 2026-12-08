@@ -17,14 +17,25 @@ export class DoctorLoginModal {
     // Expose global window methods
     window.portalOpenLogin = () => Modal.open(this.modalId);
     window.portalCloseLogin = () => Modal.close(this.modalId);
-    window.portalSwitchDoctor = (username, password = 'password123') => this.switchDoctor(username, password);
+    window.portalSwitchDoctor = (username, password) => this.switchDoctor(username, password);
 
     document.getElementById('btn-close-login-modal')?.addEventListener('click', () => {
       Modal.close(this.modalId);
     });
   }
 
-  async switchDoctor(username, password = 'password123') {
+  async switchDoctor(username, password) {
+    if (!password) {
+      const userEl = document.getElementById('login-username');
+      const passEl = document.getElementById('login-password');
+      if (userEl) userEl.value = username || '';
+      if (passEl) {
+        passEl.value = '';
+        passEl.focus();
+      }
+      showToast(`Enter password for ${username} to sign in.`, 'info');
+      return;
+    }
     try {
       const doc = await authService.login(username, password);
       Modal.close(this.modalId);
@@ -32,7 +43,7 @@ export class DoctorLoginModal {
       // Trigger route reload to refresh patient list
       window.dispatchEvent(new CustomEvent('acucalyx:doctor-changed', { detail: doc }));
     } catch (err) {
-      alert(`Login failed: ${err.message}`);
+      showToast(`Login failed: ${err.message}`, 'error');
     }
   }
 }

@@ -5,6 +5,7 @@
 
 import { authService } from '../services/auth.js';
 import { caseService } from '../services/caseService.js';
+import { escapeHtml } from '../utils/dom.js';
 import { showToast } from './Toast.js';
 
 export class Topbar {
@@ -132,9 +133,11 @@ export class Topbar {
   renderDoctorBadge(doctor) {
     const badge = document.getElementById('topbar-doctor-badge');
     if (badge && doctor) {
+      const color = escapeHtml(doctor.avatar_color || '#00e5a3');
+      const shortName = escapeHtml((doctor.full_name || '').split(',')[0]);
       badge.innerHTML = `
-        <span class="vault-dot" style="background-color: ${doctor.avatar_color || '#00e5a3'}"></span>
-        <span class="vault-text"><strong>Vault:</strong> ${doctor.full_name.split(',')[0]}</span>
+        <span class="vault-dot" style="background-color: ${color}"></span>
+        <span class="vault-text"><strong>Vault:</strong> ${shortName}</span>
       `;
     }
   }

@@ -4,6 +4,7 @@
  */
 
 import { caseService } from '../../services/caseService.js';
+import { escapeHtml } from '../../utils/dom.js';
 import { Modal } from './Modal.js';
 
 export class ComparisonMatrixModal {
@@ -63,7 +64,7 @@ export class ComparisonMatrixModal {
           loading.innerHTML = `
             <div style="color: var(--accent-red); padding: 24px; text-align: center;">
               <div style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Unable to Load Matrix</div>
-              <div style="font-size: 12px; color: var(--text-secondary);">${err.message}</div>
+              <div style="font-size: 12px; color: var(--text-secondary);">${escapeHtml(err.message)}</div>
             </div>
           `;
         }
@@ -96,34 +97,58 @@ export class ComparisonMatrixModal {
           <th>Target Calyx</th>
           <th>Tract Depth</th>
           <th>Min Hazard Clearance</th>
-          <th>Stone Reach</th>
-          <th>Scope Deflection</th>
-          <th>Rib Access</th>
+          <th>Rigid Stone Reach</th>
+          <th>Puncture Angle</th>
+          <th>Rib Relation</th>
           <th>Action</th>
         </tr>
       </thead>
       <tbody>
         ${candidates.map(c => {
-          const clrMm = c.min_effective_clearance_mm?.value ?? (typeof c.min_effective_clearance_mm === 'number' ? c.min_effective_clearance_mm : '--');
-          const lenMm = c.tract_length_mm?.value ?? (typeof c.tract_length_mm === 'number' ? c.tract_length_mm.toFixed(1) : '--');
-          const stoneFrac = c.reachable_stone_fraction?.value != null 
-            ? `${(c.reachable_stone_fraction.value * 100).toFixed(0)}%` 
-            : (typeof c.reachable_stone_fraction === 'number' ? `${(c.reachable_stone_fraction * 100).toFixed(0)}%` : '--');
-          const deflDeg = c.required_scope_deflection_deg?.value != null
-            ? `${c.required_scope_deflection_deg.value.toFixed(1)}°`
-            : (typeof c.required_scope_deflection_deg === 'number' ? `${c.required_scope_deflection_deg.toFixed(1)}°` : '--');
+          const clearances = [
+            c.colon_clearance?.value,
+            c.pleural_clearance?.value,
+            c.vascular_clearance?.value
+          ].filter(v => typeof v === 'number');
+          const clrVal = clearances.length > 0
+            ? Math.min(...clearances)
+            : (c.min_effective_clearance_mm?.value ?? (typeof c.min_effective_clearance_mm === 'number' ? c.min_effective_clearance_mm : null));
+          const clrMm = clrVal != null ? clrVal.toFixed(1) : '--';
+
+          const lenVal = c.tract_length_mm?.value ?? (typeof c.tract_length_mm === 'number' ? c.tract_length_mm : null);
+          const lenMm = lenVal != null ? lenVal.toFixed(1) : '--';
+
+          const stonePct = c.rigid_accessible_stone_percent?.value
+            ?? (typeof c.rigid_accessible_stone_percent === 'number' ? c.rigid_accessible_stone_percent : null);
+          const stoneFrac = stonePct != null
+            ? `${Math.round(stonePct)}%`
+            : (c.reachable_stone_fraction?.value != null
+              ? `${Math.round(c.reachable_stone_fraction.value * 100)}%`
+              : (typeof c.reachable_stone_fraction === 'number' ? `${Math.round(c.reachable_stone_fraction * 100)}%` : '--'));
+
+          const angVal = c.puncture_angle_coronal_deg?.value
+            ?? (typeof c.puncture_angle_coronal_deg === 'number' ? c.puncture_angle_coronal_deg : null)
+            ?? c.required_scope_deflection_deg?.value
+            ?? (typeof c.required_scope_deflection_deg === 'number' ? c.required_scope_deflection_deg : null);
+          const deflDeg = angVal != null ? `${angVal.toFixed(1)}°` : '--';
+
+          const ribRel = c.rib_relation || c.access_rib_classification || 'N/A';
+
+          const safeCid = escapeHtml(c.candidate_id);
+          const safeCalyx = escapeHtml(c.target_calyx_name || c.target_calyx_id || c.target_calyx || '--');
+          const safeRib = escapeHtml(ribRel);
 
           return `
             <tr>
-              <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${c.candidate_id}</strong></td>
-              <td>${c.target_calyx_name || c.target_calyx_id || c.target_calyx || 'Lower Pole'}</td>
+              <td><strong style="color: var(--accent-cyan); font-family: var(--font-mono);">${safeCid}</strong></td>
+              <td>${safeCalyx}</td>
               <td>${lenMm} mm</td>
               <td><strong style="color: var(--accent-teal);">${clrMm} mm</strong></td>
               <td>${stoneFrac}</td>
               <td>${deflDeg}</td>
-              <td><span class="meta-tag">${c.access_rib_classification || 'SUBCOSTAL'}</span></td>
+              <td><span class="meta-tag">${safeRib}</span></td>
               <td>
-                <button class="btn btn-xs btn-primary" onclick="window.selectTrajectory('${c.candidate_id}')">
+                <button class="btn btn-xs btn-primary" data-select-cand="${safeCid}" onclick="window.selectTrajectory(this.dataset.selectCand)">
                   Select Tract
                 </button>
               </td>
