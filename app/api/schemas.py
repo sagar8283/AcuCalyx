@@ -11,8 +11,8 @@ Defines strict request/response models for:
 """
 
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Literal, Optional, Tuple
+from pydantic import BaseModel, Field, field_validator
 
 
 class CaseState(str, Enum):
@@ -102,6 +102,7 @@ class CaseSummaryResponse(BaseModel):
     created_at: str
     updated_at: str
     target_side: str
+    is_demo: bool = False
     is_stale: bool = False
     active_candidate_id: Optional[str] = None
     quality: Optional[QualityGateSummary] = None
@@ -116,6 +117,55 @@ class CaseSummaryResponse(BaseModel):
     clinical_indication: Optional[str] = "Complex lower pole calculus (GSS II)"
     scheduled_procedure_date: Optional[str] = None
     privacy_status: Optional[str] = "RESTRICTED_ATTENDING_ONLY"
+    laterality_confirmation: Optional[Dict[str, Any]] = None
+    surgical_position_confirmation: Optional[Dict[str, Any]] = None
+
+
+class CaseUpdateRequest(BaseModel):
+    """Controlled mutable metadata fields permitted on PATCH /api/cases/{case_id}."""
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+    patient_age: Optional[int] = Field(default=None, ge=0, le=120)
+    patient_sex: Optional[str] = Field(default=None, max_length=16)
+    target_side: Optional[Literal["left", "right"]] = None
+    scheduled_procedure_date: Optional[str] = Field(default=None, max_length=32)
+    clinical_indication: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("target_side", mode="before")
+    @classmethod
+    def normalize_target_side(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = str(v).strip().lower()
+        if not cleaned:
+            return None
+        return cleaned
+
+    @field_validator("patient_sex", mode="before")
+    @classmethod
+    def normalize_patient_sex(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = str(v).strip().upper()
+        if not cleaned:
+            return None
+        if cleaned not in ("M", "F", "O", "UNKNOWN"):
+            raise ValueError("patient_sex must be one of 'M', 'F', 'O', or 'UNKNOWN'.")
+        return cleaned
+
+    @field_validator("patient_id", "scheduled_procedure_date", mode="before")
+    @classmethod
+    def strip_optional_str(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = str(v).strip()
+        return cleaned or None
+
+    @field_validator("clinical_indication", mode="before")
+    @classmethod
+    def strip_indication(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        return str(v).strip()
 
 
 class PlanGenerationRequest(BaseModel):

@@ -52,7 +52,7 @@ from app.api.case_store import (
 )
 from app.api.auth import Doctor, get_current_doctor, DATA_DIR, DOCTORS_FILE, DEFAULT_DOCTORS
 from app.api.schemas import (
-    CaseState, CaseSummaryResponse, CaseUploadResponse,
+    CaseState, CaseSummaryResponse, CaseUpdateRequest, CaseUploadResponse,
     PlanGenerationRequest, TrajectorySelectionRequest, ManualOverrideRequest,
     QualityGateSummary, StoneMetricItem, CandidateTrajectoryItem,
     HazardClearanceItem, MonteCarloItem, FluoroscopyViewData,
@@ -200,6 +200,49 @@ def readiness_check():
     return {"status": "ready", "system": "AcuCalyx", "checks": checks}
 
 
+def _build_case_summary_response(meta: Dict[str, Any], *, notice_override: Optional[str] = None) -> CaseSummaryResponse:
+    """Constructs a consistent CaseSummaryResponse preserving demo and U1/U2 interlock status."""
+    case_id = meta["case_id"]
+    return CaseSummaryResponse(
+        case_id=case_id,
+        state=CaseState(meta.get("state", "UPLOADED")),
+        created_at=meta.get("created_at", ""),
+        updated_at=meta.get("updated_at", ""),
+        target_side=meta.get("target_side", "left"),
+        is_demo=bool(meta.get("is_demo", False)),
+        is_stale=bool(meta.get("is_stale", False)),
+        active_candidate_id=meta.get("active_candidate_id"),
+        stone_count=meta.get("stone_count", 0),
+        candidate_count=meta.get("candidate_count", 0),
+        clinical_notice=notice_override if notice_override is not None else meta.get("clinical_notice", ""),
+        owner_doctor_id=meta.get("owner_doctor_id", "DOC_ELENA_CHEN"),
+        owner_doctor_name=meta.get("owner_doctor_name", "Dr. Elena Chen, MD, FACS"),
+        patient_id=meta.get("patient_id", f"PT-{abs(hash(case_id)) % 9000 + 1000}"),
+        patient_age=meta.get("patient_age", 54),
+        patient_sex=meta.get("patient_sex", "M"),
+        clinical_indication=meta.get("clinical_indication", "Lower pole nephrolithiasis"),
+        scheduled_procedure_date=meta.get("scheduled_procedure_date"),
+        privacy_status=meta.get("privacy_status", "RESTRICTED_ATTENDING_ONLY"),
+        laterality_confirmation=meta.get("laterality_confirmation"),
+        surgical_position_confirmation=meta.get("surgical_position_confirmation"),
+    )
+
+
+def _assert_case_write_authorized(meta: Dict[str, Any], current_doctor: Doctor, case_id: str) -> None:
+    """Enforces explicit owner/privileged write authorization for mutating case operations."""
+    if meta.get("is_demo", False):
+        return
+    if current_doctor.role in ("CHIEF_SURGEON", "ADMIN"):
+        return
+    owner_id = meta.get("owner_doctor_id")
+    if owner_id and owner_id == current_doctor.doctor_id:
+        return
+    raise HTTPException(
+        status_code=403,
+        detail=f"Access denied: Case '{case_id}' belongs to another clinician's private partition.",
+    )
+
+
 @app.get("/api/cases", response_model=List[CaseSummaryResponse])
 def list_cases(
     all_cases: bool = Query(default=False, description="View all institutional cases across department"),
@@ -240,26 +283,7 @@ def list_cases(
                     if effective_doctor_filter and meta.get("owner_doctor_id") != effective_doctor_filter:
                         continue
 
-                    results.append(CaseSummaryResponse(
-                        case_id=meta["case_id"],
-                        state=CaseState(meta.get("state", "UPLOADED")),
-                        created_at=meta.get("created_at", ""),
-                        updated_at=meta.get("updated_at", ""),
-                        target_side=meta.get("target_side", "left"),
-                        is_stale=meta.get("is_stale", False),
-                        active_candidate_id=meta.get("active_candidate_id"),
-                        stone_count=meta.get("stone_count", 0),
-                        candidate_count=meta.get("candidate_count", 0),
-                        clinical_notice=meta.get("clinical_notice", ""),
-                        owner_doctor_id=meta.get("owner_doctor_id", "DOC_ELENA_CHEN"),
-                        owner_doctor_name=meta.get("owner_doctor_name", "Dr. Elena Chen, MD, FACS"),
-                        patient_id=meta.get("patient_id", f"PT-{abs(hash(meta['case_id'])) % 9000 + 1000}"),
-                        patient_age=meta.get("patient_age", 54),
-                        patient_sex=meta.get("patient_sex", "M"),
-                        clinical_indication=meta.get("clinical_indication", "Lower pole nephrolithiasis"),
-                        scheduled_procedure_date=meta.get("scheduled_procedure_date"),
-                        privacy_status=meta.get("privacy_status", "RESTRICTED_ATTENDING_ONLY")
-                    ))
+                    results.append(_build_case_summary_response(meta))
                 except Exception as e:
                     logger.warning(f"Error reading case meta in {case_folder}: {e}")
     return results
@@ -336,24 +360,9 @@ def create_demo_case(
     save_case_meta(case_id, meta)
     log_case_audit_event(case_id, "DEMO_CASE_CREATED", {"source": "Synthetic Phantom Generator", "doctor": current_doctor.full_name})
 
-    return CaseSummaryResponse(
-        case_id=case_id,
-        state=CaseState.READY,
-        created_at=now_iso,
-        updated_at=now_iso,
-        target_side="left",
-        is_stale=False,
-        active_candidate_id=None,
-        stone_count=1,
-        candidate_count=0,
-        clinical_notice="Synthetic analytical CT calibration phantom ready for planning.",
-        owner_doctor_id=current_doctor.doctor_id,
-        owner_doctor_name=current_doctor.full_name,
-        patient_id=meta["patient_id"],
-        patient_age=meta["patient_age"],
-        patient_sex=meta["patient_sex"],
-        clinical_indication=meta["clinical_indication"],
-        privacy_status=meta["privacy_status"]
+    return _build_case_summary_response(
+        meta,
+        notice_override="Synthetic analytical CT calibration phantom ready for planning.",
     )
 
 
@@ -580,18 +589,98 @@ async def upload_case(
 def get_case_status(case_id: str, meta: Dict[str, Any] = Depends(verify_case_access)):
     """Retrieves current workflow state and high-level case metrics."""
     meta = load_case_meta(case_id)
-    return CaseSummaryResponse(
-        case_id=meta["case_id"],
-        state=CaseState(meta.get("state", "READY")),
-        created_at=meta.get("created_at", ""),
-        updated_at=meta.get("updated_at", ""),
-        target_side=meta.get("target_side", "left"),
-        is_stale=meta.get("is_stale", False),
-        active_candidate_id=meta.get("active_candidate_id"),
-        stone_count=meta.get("stone_count", 0),
-        candidate_count=meta.get("candidate_count", 0),
-        clinical_notice=meta.get("clinical_notice", "")
-    )
+    return _build_case_summary_response(meta)
+
+
+@app.patch("/api/cases/{case_id}", response_model=CaseSummaryResponse)
+def update_case_metadata(
+    case_id: str,
+    req: CaseUpdateRequest,
+    current_doctor: Doctor = Depends(get_current_doctor),
+    _case_access: Dict[str, Any] = Depends(verify_case_access),
+):
+    """Updates controlled mutable patient/case metadata while preserving laterality safety invariants."""
+    mutable_fields = ("patient_id", "patient_age", "patient_sex", "target_side", "scheduled_procedure_date", "clinical_indication")
+    with case_rmw_lock(case_id):
+        meta = load_case_meta(case_id)
+        _assert_case_write_authorized(meta, current_doctor, case_id)
+
+        updates = req.model_dump(include=set(mutable_fields) & req.model_fields_set)
+        old_side = (meta.get("target_side") or "left").lower()
+        target_side_changed = "target_side" in updates and updates["target_side"] is not None and updates["target_side"] != old_side
+
+        for field, val in updates.items():
+            meta[field] = val
+
+        if target_side_changed:
+            meta.pop("laterality_confirmation", None)
+            prior_planned = (
+                meta.get("state") in (CaseState.PLAN_GENERATED.value, CaseState.CLINICIAN_REVIEW.value, CaseState.FINALIZED.value)
+                or int(meta.get("candidate_count", 0) or 0) > 0
+            )
+            if prior_planned:
+                meta["is_stale"] = True
+            meta["clinical_notice"] = (
+                f"Target side updated to {updates['target_side'].upper()}. "
+                "Mandatory laterality verification (U1) required before planning."
+            )
+
+        save_case_meta(case_id, meta)
+        log_case_audit_event(
+            case_id,
+            "CASE_METADATA_UPDATED",
+            {
+                "updated_fields": sorted(updates.keys()),
+                "target_side_changed": target_side_changed,
+                "doctor_id": current_doctor.doctor_id,
+            },
+            user=current_doctor.full_name,
+        )
+        return _build_case_summary_response(meta)
+
+
+@app.delete("/api/cases/{case_id}")
+def delete_case_record(
+    case_id: str,
+    current_doctor: Doctor = Depends(get_current_doctor),
+    _case_access: Dict[str, Any] = Depends(verify_case_access),
+):
+    """Permanently deletes a surgical case folder inside CASES_DIR with strict ownership containment."""
+    with case_rmw_lock(case_id):
+        meta = load_case_meta(case_id)
+        _assert_case_write_authorized(meta, current_doctor, case_id)
+
+        case_dir = get_case_dir(case_id)
+        base_dir = CASES_DIR.resolve()
+        if case_dir == base_dir or not case_dir.is_relative_to(base_dir):
+            raise HTTPException(status_code=400, detail="Security violation: invalid case directory target.")
+        if not case_dir.exists():
+            raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found.")
+
+        with _ACTIVE_VOLUMES_LOCK:
+            _ACTIVE_VOLUMES.pop(case_id, None)
+
+        shutil.rmtree(case_dir)
+
+    logger.info(f"Case '{case_id}' deleted by {current_doctor.full_name} ({current_doctor.doctor_id})")
+    return {"status": "deleted", "case_id": case_id}
+
+
+@app.get("/api/cases/{case_id}/audit-trail")
+def get_case_audit_trail(case_id: str, meta: Dict[str, Any] = Depends(verify_case_access)):
+    """Returns tamper-evident SHA-256 hash-chained case audit log events."""
+    audit_path = get_case_dir(case_id) / "audit_trail.json"
+    if not audit_path.is_file():
+        return {"case_id": case_id, "events": []}
+    try:
+        with open(audit_path, "r", encoding="utf-8") as f:
+            events = json.load(f)
+        if not isinstance(events, list):
+            events = []
+    except Exception as e:
+        logger.warning(f"Failed to read audit trail for {case_id}: {e}")
+        events = []
+    return {"case_id": case_id, "events": events}
 
 
 @app.post("/api/cases/{case_id}/plan", response_model=CaseSummaryResponse)

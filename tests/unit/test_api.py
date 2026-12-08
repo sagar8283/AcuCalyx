@@ -599,5 +599,125 @@ def test_usability_overview_and_sessions_endpoints():
     assert isinstance(sessions, list)
 
 
+def test_case_update_delete_audit_trail_and_interlock_fields():
+    """
+    Verifies PATCH /api/cases/{case_id}, DELETE /api/cases/{case_id},
+    GET /api/cases/{case_id}/audit-trail, and CaseSummaryResponse exposure of
+    is_demo, laterality_confirmation, and surgical_position_confirmation.
+    """
+    import shutil
+    from app.api.case_store import get_case_dir, load_case_meta, save_case_meta
+
+    case_id = "TEST_LIFECYCLE_META_01"
+    case_dir = get_case_dir(case_id)
+    if case_dir.exists():
+        shutil.rmtree(case_dir, ignore_errors=True)
+
+    try:
+        # Prepare a private (non-demo) case owned by DOC_MARCUS_RAMIREZ without audit_trail.json yet
+        save_case_meta(case_id, {
+            "case_id": case_id,
+            "is_demo": False,
+            "state": "PLAN_GENERATED",
+            "candidate_count": 2,
+            "target_side": "left",
+            "is_stale": False,
+            "owner_doctor_id": "DOC_MARCUS_RAMIREZ",
+            "owner_doctor_name": "Dr. Marcus Ramirez, MD",
+            "laterality_confirmation": {"is_verified": True, "confirmed_side": "left"},
+            "surgical_position_confirmation": {"is_confirmed": True, "operative_position": "PRONE_STANDARD"},
+        })
+
+        # Demo-login as Dr. Marcus Ramirez (owner, ATTENDING_SURGEON) and Dr. Sarah Jenkins (non-owner)
+        marcus_login = client.post("/api/auth/demo-login", json={"username": "marcus.ramirez"})
+        assert marcus_login.status_code == 200
+        marcus_headers = {"Authorization": f"Bearer {marcus_login.json()['access_token']}"}
+
+        sarah_login = client.post("/api/auth/demo-login", json={"username": "sarah.jenkins"})
+        assert sarah_login.status_code == 200
+        sarah_headers = {"Authorization": f"Bearer {sarah_login.json()['access_token']}"}
+
+        # 1. GET /audit-trail returns 200 with empty events list on new case without audit_trail.json
+        audit_empty = client.get(f"/api/cases/{case_id}/audit-trail", headers=marcus_headers)
+        assert audit_empty.status_code == 200
+        assert audit_empty.json() == {"case_id": case_id, "events": []}
+
+        # 2. CaseSummaryResponse exposes is_demo, laterality_confirmation, and surgical_position_confirmation
+        status_res = client.get(f"/api/cases/{case_id}/status", headers=marcus_headers)
+        assert status_res.status_code == 200
+        status_data = status_res.json()
+        assert status_data["is_demo"] is False
+        assert status_data["laterality_confirmation"]["is_verified"] is True
+        assert status_data["surgical_position_confirmation"]["is_confirmed"] is True
+
+        # 3. Cross-doctor 403 RBAC isolation on PATCH, DELETE, and GET /audit-trail
+        assert client.patch(
+            f"/api/cases/{case_id}",
+            json={"clinical_indication": "Unauthorized hijack"},
+            headers=sarah_headers,
+        ).status_code == 403
+        assert client.delete(f"/api/cases/{case_id}", headers=sarah_headers).status_code == 403
+        assert client.get(f"/api/cases/{case_id}/audit-trail", headers=sarah_headers).status_code == 403
+
+        # 4. PATCH updates mutable metadata without allowing state/owner hijack; changing target_side clears U1 & marks stale
+        patch_res = client.patch(
+            f"/api/cases/{case_id}",
+            json={
+                "patient_id": "PT-9901",
+                "patient_age": 48,
+                "patient_sex": "F",
+                "target_side": "right",
+                "scheduled_procedure_date": "2026-12-20",
+                "clinical_indication": "Updated staghorn indication",
+                "state": "FINALIZED",
+                "owner_doctor_id": "HIJACK_ID",
+            },
+            headers=marcus_headers,
+        )
+        assert patch_res.status_code == 200
+        patched = patch_res.json()
+        assert patched["patient_id"] == "PT-9901"
+        assert patched["patient_age"] == 48
+        assert patched["patient_sex"] == "F"
+        assert patched["target_side"] == "right"
+        assert patched["scheduled_procedure_date"] == "2026-12-20"
+        assert patched["clinical_indication"] == "Updated staghorn indication"
+        # Immutable governance fields preserved & safety interlocks enforced
+        assert patched["state"] == "PLAN_GENERATED"
+        assert patched["owner_doctor_id"] == "DOC_MARCUS_RAMIREZ"
+        assert patched["laterality_confirmation"] is None
+        assert patched["is_stale"] is True
+
+        # 5. Audit trail records CASE_METADATA_UPDATED with hash chain
+        audit_res = client.get(f"/api/cases/{case_id}/audit-trail", headers=marcus_headers)
+        assert audit_res.status_code == 200
+        events = audit_res.json()["events"]
+        assert len(events) >= 1
+        assert events[-1]["action"] == "CASE_METADATA_UPDATED"
+        assert "entry_hash" in events[-1]
+
+        # 6. Validation guards on PATCH
+        assert client.patch(f"/api/cases/{case_id}", json={"target_side": "invalid"}, headers=marcus_headers).status_code == 422
+        assert client.patch(f"/api/cases/{case_id}", json={"patient_age": 150}, headers=marcus_headers).status_code == 422
+
+        # 7. DELETE permanently removes case dir
+        del_res = client.delete(f"/api/cases/{case_id}", headers=marcus_headers)
+        assert del_res.status_code == 200
+        assert del_res.json()["status"] == "deleted"
+        assert not case_dir.exists()
+        assert client.get(f"/api/cases/{case_id}/status", headers=marcus_headers).status_code == 404
+
+        # Verify demo cases expose is_demo=True
+        demo_res = client.post("/api/cases/demo", headers=marcus_headers)
+        assert demo_res.status_code == 200
+        demo_id = demo_res.json()["case_id"]
+        assert demo_res.json()["is_demo"] is True
+        client.delete(f"/api/cases/{demo_id}", headers=marcus_headers)
+    finally:
+        if case_dir.exists():
+            shutil.rmtree(case_dir, ignore_errors=True)
+
+
+
 
 
