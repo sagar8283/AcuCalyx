@@ -995,7 +995,12 @@ def run_planning_pipeline(
             "bounding_box_span_mm": [round(float(s), 2) for s in m.bounding_box_span_mm],
             "tier": m.tier,
             "mean_hu": round(a.mean_hu, 1),
+            "median_hu": round(a.median_hu, 1),
             "peak_hu": round(a.peak_hu, 1),
+            "std_hu": round(a.std_hu, 1),
+            "min_hu": round(a.min_hu, 1),
+            "fraction_low_under_500hu": round(a.fraction_low_under_500hu, 3),
+            "fraction_intermediate_500_1000hu": round(a.fraction_intermediate_500_1000hu, 3),
             "fraction_high_over_1000hu": round(a.fraction_high_over_1000hu, 3),
             "composition_inference": a.composition_inference
         })
