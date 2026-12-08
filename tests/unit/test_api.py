@@ -2,6 +2,7 @@
 Unit tests for the AcuCalyx FastAPI Backend & Workflow Engine.
 """
 
+import re
 from fastapi.testclient import TestClient
 import pytest
 
@@ -457,6 +458,44 @@ def test_frontend_workbench_and_summary_card_assets():
     assert ".comparison-matrix-table" in css_text
     assert "@media print" in css_text
     assert "#modal-summary-card" in css_text
+
+
+def test_frontend_modal_wiring_and_auth_blob_guards():
+    """
+    Regression checks for PR #8 review feedback:
+    - Modal triggers delegate at click-time via window.openSummaryCard / window.openComparisonMatrix
+    - Protected image/iframe media endpoints load via authenticated fetch + blob URLs
+    - portal.js skips DEMO_DEFAULT_TOKEN and avoids blocking alert() calls
+    """
+    cockpit_res = client.get("/clinical-cockpit.js")
+    assert cockpit_res.status_code == 200
+    cockpit_js = cockpit_res.text
+
+    # 1. Click-time delegation instead of stale closure capture
+    assert "addEventListener('click', openSummaryCard)" not in cockpit_js
+    assert "addEventListener('click', openComparisonMatrix)" not in cockpit_js
+    assert "window.openSummaryCard ? window.openSummaryCard()" in cockpit_js
+    assert "window.openComparisonMatrix ? window.openComparisonMatrix()" in cockpit_js
+
+    # 2. No direct unauthenticated /api/... assignments onto .src or .href
+    assert not re.search(
+        r"lightbox-img-(?:axial|coronal|bullseye)[^\n]*\.src\s*=\s*[`'\"][^`'\"]*/api/",
+        cockpit_js,
+    )
+    assert not re.search(
+        r"(?:iframe|pdf-report-iframe|beImg|dvImg|usImg|axialImg|coronalImg)\.(?:src|href)\s*=\s*(?:url\b|[`'\"][^`'\"]*/api/)",
+        cockpit_js,
+    )
+    assert "setAuthenticatedMediaSrc" in cockpit_js
+    assert "fetchAuthenticatedBlobUrl" in cockpit_js
+    assert "escapeHtml(cleanAssumption)" in cockpit_js
+
+    # 3. portal.js auth token guard and zero blocking alert() calls
+    portal_res = client.get("/portal.js")
+    assert portal_res.status_code == 200
+    portal_js = portal_res.text
+    assert "token !== 'DEMO_DEFAULT_TOKEN'" in portal_js
+    assert not re.search(r"\balert\s*\(", portal_js)
 
 
 def test_validation_gate_endpoint_structure():
