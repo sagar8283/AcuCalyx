@@ -132,7 +132,9 @@ class PhantomMoldCADGenerator:
         # Transform vertices from [row, col, slice] voxel space to physical LPS mm via full affine
         verts_lps = np.asarray(spatial.voxel_to_physical(verts_vox), dtype=np.float64)
 
-        # Preserve outward face winding if the linear transform reverses orientation
+        # skimage.measure.marching_cubes emits clockwise (inward-normal) triangles in voxel space.
+        # Rectify to CCW outward winding first, then flip if the linear affine reverses orientation.
+        faces = faces[:, ::-1]
         if float(np.linalg.det(spatial.affine_matrix[:3, :3])) < 0.0:
             faces = faces[:, ::-1]
 

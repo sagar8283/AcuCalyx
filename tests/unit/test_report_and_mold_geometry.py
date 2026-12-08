@@ -6,6 +6,7 @@ and report hazard clearance extraction & rendering (T1 PR 9).
 import math
 import numpy as np
 import pytest
+import trimesh
 from reportlab.graphics.shapes import String
 
 from acucalyx.audit.provenance import create_provenance_record
@@ -99,8 +100,11 @@ def test_mold_extract_surface_mesh_honors_full_affine_and_winding():
 
     sv_neg = _signed_vol(verts_lps, faces)
     sv_pos = _signed_vol(verts_pos, faces_pos)
-    assert sv_neg * sv_pos > 0.0
-    assert abs(sv_neg) == pytest.approx(abs(sv_pos), rel=1e-6)
+    assert sv_neg > 0.0
+    assert sv_pos > 0.0
+    assert sv_neg == pytest.approx(sv_pos, rel=1e-6)
+    assert trimesh.Trimesh(vertices=verts_lps, faces=faces, process=False).is_volume
+    assert trimesh.Trimesh(vertices=verts_pos, faces=faces_pos, process=False).is_volume
 
 
 def test_keyframe_renderer_flipped_z_and_anisotropic_corridor_margin():
@@ -170,6 +174,10 @@ def test_report_hazard_clearance_summary_and_all_hazards_rendered(tmp_path):
     # Empty evaluations -> legacy fallback to min_effective_clearance_mm
     cand_empty = _make_candidate([], min_eff=14.2)
     assert extract_candidate_clearance_summary(cand_empty)["colon_clearance_text"] == "14.2mm (eff)"
+
+    # SUPRACOSTAL_10 must also flag pleural_at_risk even without an intersecting pleural_recess eval
+    cand_supra10 = _make_candidate([_make_hazard("pleural_recess", 12.0)], min_eff=12.0, rib_cls="SUPRACOSTAL_10")
+    assert extract_candidate_clearance_summary(cand_supra10)["pleural_at_risk"] is True
 
     # Figure must render all 6 hazards (no [:3] truncation)
     drawing = create_clearance_summary_bar_drawing(cand)

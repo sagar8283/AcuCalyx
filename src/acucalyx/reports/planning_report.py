@@ -91,9 +91,10 @@ def extract_candidate_clearance_summary(candidate: CandidateTrajectory) -> Dict[
         colon_mm = None
         colon_text = "N/E"
 
+    rib_cls = str(getattr(candidate.access_rib_classification, "value", candidate.access_rib_classification))
     pleural_eval = evals.get("pleural_recess")
     pleural_at_risk = (
-        candidate.access_rib_classification == "SUPRACOSTAL_11"
+        rib_cls.startswith("SUPRACOSTAL")
         or (
             pleural_eval is not None
             and (pleural_eval.is_intersecting or pleural_eval.effective_clearance_mm <= 0.0)
